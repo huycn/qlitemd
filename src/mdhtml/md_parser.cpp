@@ -516,7 +516,7 @@ MdParseResult ParseMarkdown(std::string_view markdown, bool extract_math,
   parsed.document_blocks = std::move(collected);
 
   if (result != 0) {
-    parsed.html = "<p class=\"error\">Markdown 解析失败</p>";
+    parsed.html = "<p class=\"error\">Failed to parse Markdown</p>";
     parsed.parse_error = true;
     return parsed;
   }

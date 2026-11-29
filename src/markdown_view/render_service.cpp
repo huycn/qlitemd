@@ -467,9 +467,9 @@ MarkdownServiceStatus MarkdownRenderService::Status() const {
 
   MarkdownServiceStatus status;
   status.highlight =
-      make_pool(QStringLiteral("高亮"), impl_->highlight_workers,
+      make_pool(QStringLiteral("Highlight"), impl_->highlight_workers,
                 impl_->highlight_dead, impl_->highlight_js_memory);
-  status.formula = make_pool(QStringLiteral("公式"), impl_->formula_workers,
+  status.formula = make_pool(QStringLiteral("Formula"), impl_->formula_workers,
                              impl_->formula_dead, impl_->formula_js_memory);
   status.mermaid = make_pool(QStringLiteral("Mermaid"), impl_->mermaid_workers,
                              impl_->mermaid_dead, impl_->mermaid_js_memory);

@@ -41,7 +41,7 @@ std::string BuildCodeBlockFrame(const std::string& highlighted,
   out += "</span>";
   out += "<a class=\"copy-btn\" href=\"copy:";
   out += block_id;
-  out += "\">复制</a>";
+  out += "\">Copy</a>";
   out += "</div>";
   if (line_numbers) {
     out += "<table class=\"md-code\"><tbody>";

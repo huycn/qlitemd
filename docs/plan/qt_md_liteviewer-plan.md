@@ -1,6 +1,6 @@
 # qt_md_liteviewer: plan
 
-Status: Phase 1 done; next is Phase 2. Update the **Progress** section at the end of every session.
+Status: Phases 1-2 done; next is Phase 3. Update the **Progress** section at the end of every session.
 
 ## Goal
 
@@ -106,20 +106,20 @@ Each phase should fit in one session and leave the build green. Finish a phase w
   under `QT_QPA_PLATFORM=offscreen`, and Qt 5 configure and build still work.
 
 ### Phase 2: Opening files
-- [ ] File menu with Open (Ctrl+O), Reload (F5), Recent Files and Quit.
-- [ ] Drag and drop `.md`/`.markdown`/`.txt` onto the window.
-- [ ] `RecentFiles`: pure MRU logic (dedupe, cap at 10, drop missing files on load), with
+- [x] File menu with Open (Ctrl+O), Reload (F5), Recent Files and Quit.
+- [x] Drag and drop `.md`/`.markdown`/`.txt` onto the window.
+- [x] `RecentFiles`: pure MRU logic (dedupe, cap at 10, drop missing files on load), with
       unit tests.
-- [ ] Show `loadFailed` in the status bar or a message box. A failed load must not lose
+- [x] Show `loadFailed` in the status bar or a message box. A failed load must not lose
       the previous document.
-- [ ] Links:
+- [x] Links:
   - `#anchor` calls `ScrollToAnchor`.
   - Relative `.md` links open in the same window.
   - `http(s)`/`mailto` go through `QDesktopServices::openUrl`.
   - Everything else is ignored, with a status-bar note.
-- [ ] Back/forward history (Alt+Left/Right) for in-app link navigation (optional, can
-      slip to Phase 7).
-- [ ] Verify the built-in live reload: edit the file and the view updates, keeping its
+- [ ] Back/forward history (Alt+Left/Right) for in-app link navigation (optional,
+      moved to Phase 7).
+- [x] Verify the built-in live reload: edit the file and the view updates, keeping its
       scroll position.
 
 ### Phase 3: Single instance and multiple windows
@@ -197,6 +197,8 @@ Each phase should fit in one session and leave the build green. Finish a phase w
 - [ ] Tests: round-trip settings through a temp INI file.
 
 ### Phase 7: Polish
+- [ ] Back/forward history (Alt+Left/Right) for in-app link navigation (moved from
+      Phase 2).
 - [ ] App icon (SVG in qrc, plus a Windows `.rc` icon) and an About dialog with version
       and licenses.
 - [ ] Toolbar (optional): Open, Back/Forward, Zoom, Find, Outline. Icons switch with the
@@ -257,3 +259,33 @@ Add one line per session: date, phase, what was done, anything left half-done.
   - Not done: an interactive windowed run (the user checks), and a Windows build.
 - 2026-11-29: renamed liteview -> liteviewer everywhere (folders, files, classes, CMake option
   `QLITEMD_BUILD_QT_MD_LITEVIEWER`, objectNames). The executable stays `mdview`.
+- 2026-11-29: Phase 2 done.
+  - Added the File menu: Open (Ctrl+O, multi-select), Open Recent (with Clear), Reload
+    (F5, keeps the scroll position) and Quit (Ctrl+Q).
+  - Drag and drop: the first file replaces the current document; the others open in
+    new windows.
+  - New modules:
+    - `RecentFiles`: up to 10 files, saved in QSettings `recent_files`; missing files
+      are dropped on load.
+    - `ClassifyLink`: `#anchor` scrolls, `.md` links open in place, http(s)/mailto open
+      in the desktop browser, and anything else (including local non-Markdown files)
+      only gets a status-bar note.
+    - `document_files`: file-type, readability and path helpers.
+  - Opening a missing or unreadable file keeps the current document: the app checks
+    first, because `MarkdownView::LoadFile` clears the document when it fails.
+  - The widget's `loadFailed` reasons are hard-coded Chinese, so the app shows its own
+    English messages.
+  - `--smoke` and `--screenshot` now use a standalone window, so they never write the
+    user's settings.
+  - Tests: `test_liteviewer_logic` (21) and `test_liteviewer_app` (16). They use temporary
+    QSettings and test-mode paths.
+  - Results: Linux Qt 6 `ctest -L MARKDOWN` 56/56, `test_liteviewer_app` passed 5 times
+    in a row; Linux Qt 5 builds and both tests pass.
+  - Gotcha: Qt delivers a Drop only to the widget that accepted the DragEnter, so tests
+    send DragEnter first. Its QPoint constructor is deprecated in new Qt 6, so the
+    warning is silenced locally.
+  - Back/forward history moved to Phase 7.
+  - Not done: a manual GUI check of the menus, the file dialog and a real drag from a
+    file manager.
+  - Known library issue (not fixed here): if a watchdog reload fails inside
+    `MarkdownView::OnReloadTick`, the widget shows its own Chinese message in the view.

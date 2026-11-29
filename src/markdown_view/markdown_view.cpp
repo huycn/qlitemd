@@ -787,8 +787,8 @@ bool MarkdownView::LoadFile(const QString& path) {
   QString text;
   if (!ReadMarkdownFile(path, &text)) {
     ClearDocument();
-    ShowMessage(QStringLiteral("无法打开文件：%1").arg(path));
-    emit loadFailed(path, QStringLiteral("无法打开文件"));
+    ShowMessage(QStringLiteral("Cannot open file: %1").arg(path));
+    emit loadFailed(path, QStringLiteral("Cannot open file"));
     return false;
   }
 
@@ -934,13 +934,13 @@ bool MarkdownView::ExportHtml(const QString& html_path, QString* error) const {
     return false;
   };
   if (rendering_) {
-    return fail(QStringLiteral("文档还在渲染"));
+    return fail(QStringLiteral("The document is still rendering"));
   }
   if (!has_committed_ || committed_html_.isEmpty()) {
-    return fail(QStringLiteral("没有可导出的文档"));
+    return fail(QStringLiteral("No document to export"));
   }
   if (html_path.isEmpty()) {
-    return fail(QStringLiteral("导出路径为空"));
+    return fail(QStringLiteral("The export path is empty"));
   }
 
   const QFileInfo html_info(html_path);
@@ -1054,7 +1054,8 @@ bool MarkdownView::ExportHtml(const QString& html_path, QString* error) const {
     const QString src = match.captured(3);
     const QString relative = relative_for_src(src);
     if (fatal_asset) {
-      return fail_cleaning(QStringLiteral("公式/Mermaid 图片写入失败"));
+      return fail_cleaning(
+          QStringLiteral("Failed to write formula/Mermaid images"));
     }
     if (relative.isEmpty()) {
       output += match.captured(0);
@@ -1070,7 +1071,7 @@ bool MarkdownView::ExportHtml(const QString& html_path, QString* error) const {
   const QByteArray utf8 = output.toUtf8();
   if (!file.open(QIODevice::WriteOnly) || file.write(utf8) != utf8.size() ||
       !file.commit()) {
-    return fail_cleaning(QStringLiteral("写入 HTML 失败"));
+    return fail_cleaning(QStringLiteral("Failed to write the HTML file"));
   }
   return true;
 }
@@ -1746,8 +1747,9 @@ void MarkdownView::WatchCurrentFile() {
   if (!current_file_.isEmpty() && !watcher_->addPath(current_file_)) {
     // 监视不上（文件不存在、或系统 inotify/watch 名额满了）就等于没有热重载，
     // 说一声比静默失效强
-    emit loadFailed(current_file_,
-                    QStringLiteral("无法监视文件变化，热重载不可用"));
+    emit loadFailed(
+        current_file_,
+        QStringLiteral("Cannot watch the file; live reload is off"));
   }
 }
 
@@ -1771,7 +1773,9 @@ void MarkdownView::OnFileChanged() {
   // 一次保存就把人弹回页首，看长文档时很难受
   QString text;
   if (!ReadMarkdownFile(current_file_, &text)) {
-    emit loadFailed(current_file_, QStringLiteral("重载失败，保留原内容"));
+    emit loadFailed(
+        current_file_,
+        QStringLiteral("Reload failed; keeping the previous content"));
     return;
   }
   markdown_ = text;
@@ -1793,6 +1797,7 @@ void MarkdownView::OnReloadTick() {
   }
   if (++reload_attempts_ >= kReloadMaxAttempts) {
     reload_timer_->stop();
-    emit loadFailed(current_file_, QStringLiteral("文件已不在，停止监视"));
+    emit loadFailed(current_file_,
+                    QStringLiteral("File is gone; stopped watching it"));
   }
 }

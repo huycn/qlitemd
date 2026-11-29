@@ -4,10 +4,16 @@ set(TARGET_NAME "qt_md_liteviewer")
 # same sources (minus main.cpp); that directory is configured first.
 set(ALL_SRCS
     main.cpp
+    document_files.cpp
+    document_files.h
+    link_target.cpp
+    link_target.h
     liteviewer_app.cpp
     liteviewer_app.h
     liteviewer_window.cpp
     liteviewer_window.h
+    recent_files.cpp
+    recent_files.h
 )
 
 add_executable(${TARGET_NAME} WIN32 ${ALL_SRCS})

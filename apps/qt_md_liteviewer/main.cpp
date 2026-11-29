@@ -1,3 +1,5 @@
+#include <memory>
+
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -18,10 +20,13 @@ constexpr int kExitUsage = 64;
 constexpr int kCheckTimeoutMs = 60000;
 
 // --smoke / --screenshot: render the first file in one window, then exit.
-// Exits are queued because LoadFile can fail synchronously, before exec().
-int RunCheck(QApplication& app, LiteViewerApp& liteviewer, const QString& file,
+// A standalone window (no LiteViewerApp) keeps checks from touching the
+// user's settings or recent files. Exits are queued because LoadFile can fail
+// synchronously, before exec().
+int RunCheck(QApplication& app, const QString& file,
              const QString& screenshot_path) {
-  LiteViewerWindow* window = liteviewer.NewWindow();
+  auto window = std::make_unique<LiteViewerWindow>();
+  window->show();
   MarkdownView* view = window->view();
   // Connect before loading: a cache hit can commit synchronously.
   QObject::connect(
@@ -83,8 +88,6 @@ int main(int argc, char* argv[]) {
   parser.addOption(screenshot_option);
   parser.process(app);
 
-  // Declared after QApplication so its windows are destroyed first.
-  LiteViewerApp liteviewer;
   const QStringList files = parser.positionalArguments();
   const QString screenshot_path = parser.value(screenshot_option);
   if (parser.isSet(smoke_option) || !screenshot_path.isEmpty()) {
@@ -92,9 +95,11 @@ int main(int argc, char* argv[]) {
       qCritical("mdview: --smoke and --screenshot need a file argument");
       return kExitUsage;
     }
-    return RunCheck(app, liteviewer, files.first(), screenshot_path);
+    return RunCheck(app, files.first(), screenshot_path);
   }
 
+  // Declared after QApplication so its windows are destroyed first.
+  LiteViewerApp liteviewer;
   liteviewer.OpenPaths(files);
   return app.exec();
 }

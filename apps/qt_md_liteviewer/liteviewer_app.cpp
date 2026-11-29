@@ -2,9 +2,19 @@
 
 #include <memory>
 
+#include <QSettings>
+
 #include "liteviewer_window.h"
 
-LiteViewerApp::LiteViewerApp(QObject* parent) : QObject(parent) {}
+namespace {
+
+constexpr char kRecentFilesKey[] = "recent_files";
+
+}  // namespace
+
+LiteViewerApp::LiteViewerApp(QObject* parent) : QObject(parent) {
+  LoadRecentFiles();
+}
 
 LiteViewerApp::~LiteViewerApp() {
   // Windows still open here (e.g. after app.exit() in --smoke mode) must die
@@ -17,8 +27,26 @@ LiteViewerApp::~LiteViewerApp() {
 LiteViewerWindow* LiteViewerApp::NewWindow() {
   // Top-level and WA_DeleteOnClose: Qt deletes the window when it closes,
   // and QPointer drops the stale entry.
-  auto* window = new LiteViewerWindow();
+  auto* window = new LiteViewerWindow(&recent_files_);
   windows_.append(window);
+
+  connect(window, &LiteViewerWindow::documentOpened, this,
+          [this](const QString& path) {
+            recent_files_.Add(path);
+            SaveRecentFiles();
+          });
+  connect(window, &LiteViewerWindow::recentFileUnavailable, this,
+          [this](const QString& path) {
+            recent_files_.Remove(path);
+            SaveRecentFiles();
+          });
+  connect(window, &LiteViewerWindow::clearRecentRequested, this, [this] {
+    recent_files_.Clear();
+    SaveRecentFiles();
+  });
+  connect(window, &LiteViewerWindow::openPathsRequested, this,
+          &LiteViewerApp::OpenPaths);
+
   window->show();
   return window;
 }
@@ -47,4 +75,18 @@ QList<LiteViewerWindow*> LiteViewerApp::windows() const {
     }
   }
   return live;
+}
+
+void LiteViewerApp::LoadRecentFiles() {
+  QSettings settings;
+  recent_files_.SetEntries(
+      settings.value(QLatin1String(kRecentFilesKey)).toStringList());
+  if (recent_files_.DropMissing()) {
+    SaveRecentFiles();
+  }
+}
+
+void LiteViewerApp::SaveRecentFiles() const {
+  QSettings settings;
+  settings.setValue(QLatin1String(kRecentFilesKey), recent_files_.entries());
 }

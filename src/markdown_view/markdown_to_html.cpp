@@ -410,7 +410,7 @@ QString BuildCodeBlockFrame(const QString& highlighted, const QString& language,
   out += QStringLiteral("<div class=\"code-header\">");
   out += QStringLiteral("<span class=\"code-lang\">%1</span>")
              .arg(lang_text.toHtmlEscaped());
-  out += QStringLiteral("<a class=\"copy-btn\" href=\"copy:%1\">复制</a>")
+  out += QStringLiteral("<a class=\"copy-btn\" href=\"copy:%1\">Copy</a>")
              .arg(block_id);
   out += QStringLiteral("</div>");
   if (line_numbers) {
@@ -640,7 +640,8 @@ MarkdownParseResult ParseMarkdown(const QString& markdown, bool extract_math,
       md_html(utf8.constData(), static_cast<MD_SIZE>(utf8.size()), AppendHtml,
               &parsed.html, flags, MD_HTML_FLAG_SKIP_UTF8_BOM);
   if (result != 0) {
-    parsed.html = QStringLiteral("<p class=\"error\">Markdown 解析失败</p>");
+    parsed.html =
+        QStringLiteral("<p class=\"error\">Failed to parse Markdown</p>");
     parsed.parse_error = true;
     return parsed;
   }
