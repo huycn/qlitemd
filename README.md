@@ -13,7 +13,7 @@ Chromium or Node.js at runtime.
 
 [![Build](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Qt](https://img.shields.io/badge/Qt-5.14%2B-green.svg)](#requirements)
+[![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#requirements)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#requirements)
 
 [中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
@@ -189,23 +189,21 @@ More detail: [architecture](docs/architecture.md),
 - CMake 3.19 or newer
 - Ninja
 - A C++17 compiler
-- Qt 5.14 or newer, or Qt 6.x, with Core, Gui, Widgets, Svg, Network,
+- Qt 5.12 or newer, or Qt 6.x, with Core, Gui, Widgets, Svg, Network,
   PrintSupport and Test modules
 
 Validated configurations:
 
 | Qt | Architecture | Status |
 | --- | --- | --- |
+| Qt 6.8.3 | x64 | Release kit: core, widget tests, `qt_md_viewer`, installer; runtime visual check pending |
 | Qt 5.15.2 | x86 | Core, widget tests, `qt_md_viewer`, install |
-| Qt 5.14.2 | x64 | Core, widget tests, `qt_md_viewer` |
-| Qt 6.8.3 | x64 | Core, widget tests and `qt_md_viewer` build; runtime visual check pending |
 | Qt 6.8.3 | x64 (Linux) | Core and widget tests in CI; `qt_md_viewer` disabled |
-| Qt 5.12.12 | x64 | Not supported; Qt 5.14 is the minimum |
+| Qt 5.12.8 | x64 (WSL/Ubuntu 20.04) | Core, widget tests, `qt_md_viewer` |
 
 Windows with MSVC is the primary platform. Linux library/tests are covered by
 CI on Ubuntu 24.04 with Qt 6.8.3; `qt_md_viewer` is not built there yet. Ubuntu
-20.04 ships Qt 5.12.8, which is below the minimum Qt 5.14; install a newer Qt
-or Qt 6 to build on Linux.
+20.04's Qt 5.12.8 also builds the library, tests and `qt_md_viewer`.
 
 ## Build
 
@@ -215,10 +213,14 @@ order-independent flags:
 `build.bat [-a x86|x64] [-t relwithdebinfo|debug|release] [--tests on|off] [-j N]`.
 It initializes the VS environment, selects Qt 5.15.2 for x86 or Qt 6.8.3 for
 x64. Tests run only when asked with `--tests on`; omitting jobs leaves the
-parallelism to CMake. Defaults are `x86`, `RelWithDebInfo`, Qt 5.15.2 and
+parallelism to CMake. Defaults are `x64`, `RelWithDebInfo`, Qt 6.8.3 and
 tests off.
 
-On Linux, point `CMAKE_PREFIX_PATH` at Qt 5.14+ or Qt 6. The CI Linux job
+Without `-DQLITEMD_QT_MAJOR`, CMake uses Qt 6 when it can find one and
+otherwise Qt 5; pass `-DQLITEMD_QT_MAJOR=5` to force Qt 5 when both are
+installed.
+
+On Linux, point `CMAKE_PREFIX_PATH` at Qt 5.12+ or Qt 6. The CI Linux job
 disables `qt_md_viewer` and runs the library tests with Qt 6.8.3.
 
 ```bash
@@ -321,7 +323,8 @@ cmake --install build --component Licenses
 
 ## Releases
 
-Tags matching `v*` build a Qt 5.15.2 x64 Windows installer and a PDB archive
+Tags matching `v*` build a Qt 6.8.3 x64 Windows installer (Windows 10 or
+later) and a PDB archive
 through GitHub Actions. The installer contains `qt_md_viewer`, its Qt runtime and
 the license files; the SDK remains a separate install component.
 
@@ -381,7 +384,6 @@ integration for host-side policy such as link handling and settings.
 - Linux and Qt 6 have core/widget test coverage; `qt_md_viewer` runtime and
   visual sign-off are still pending. A separate CI job builds the core with
   no Qt at all.
-- Ubuntu 20.04's Qt 5.12.8 is below the minimum Qt 5.14; install a newer Qt.
 - FluentUI uses the system `Segoe Fluent Icons` font and falls back to
   `Segoe MDL2 Assets`; the Microsoft font is not redistributed with this
   repository. A machine with neither font shows placeholder boxes.
@@ -410,7 +412,7 @@ maintainers and contributors.
 | [FluentUIStyle](https://github.com/XHY-ChuJian/FluentUIStyle) | 4.0 | Fluent UI shell (`qt_md_viewer`) | MIT |
 | [MiSans](https://hyperos.mi.com/font) | 4.009 | UI font for `qt_md_viewer` (bundled) | MiSans Font License |
 | [GoogleTest](https://github.com/google/googletest) | 1.17.0 | Tests | BSD-3-Clause |
-| [Qt](https://www.qt.io/) | 5.14+ / 6.x | Application framework (external) | LGPLv3 / GPLv3 / commercial |
+| [Qt](https://www.qt.io/) | 5.12+ / 6.x | Application framework (external) | LGPLv3 / GPLv3 / commercial |
 
 Versions are the snapshots vendored in this repository; upstream projects may
 have newer releases. Full license texts are in [NOTICE](NOTICE) and, after

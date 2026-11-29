@@ -248,7 +248,14 @@ if(QLITEMD_BUILD_QT_WIDGET OR QLITEMD_BUILD_QT_MD_VIEWER)
         elseif(TARGET Qt5::Core)
             set(_qlitemd_qt_default 5)
         else()
-            set(_qlitemd_qt_default 5)
+            # Release kit is Qt 6; fall back to Qt 5 only when no Qt 6 is
+            # visible, so a Qt 5 prefix still configures without the option.
+            find_package(Qt6 QUIET COMPONENTS Core)
+            if(Qt6_FOUND)
+                set(_qlitemd_qt_default 6)
+            else()
+                set(_qlitemd_qt_default 5)
+            endif()
         endif()
         set(QLITEMD_QT_MAJOR ${_qlitemd_qt_default} CACHE STRING
             "Qt major version (5 or 6)")

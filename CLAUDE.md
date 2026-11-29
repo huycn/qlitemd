@@ -23,7 +23,8 @@ Qt 控件层（src/markdown_view）
 - 验证矩阵（以这两组为准）：
   - Windows：Qt 5.15.2 x86、Qt 6.8.3 x64
   - WSL：Qt 5.12.8 x64
-- 开发期本地只跑 Qt 5.15.2 x86；其余组合在功能完成后交给 GitHub CI
+- 开发期本地默认跑 Qt 6.8.3 x64（发布套件）；其余组合在功能完成后交给
+  GitHub CI
 - Qt 支持目标：Qt 5.12.x ~ Qt 6.12.x（当前实测覆盖以上矩阵）
 - 后端：编译期只剩 `QLITEMD_SVG_BACKEND=resvg|qtsvg`。公式与 Mermaid
   编译全量（RaTeX/merman + MathJax/mermaid.js 同时编入），渲染时按
@@ -89,7 +90,7 @@ Windows 本地也可直接用根目录 `build.bat`，参数与顺序无关：
 `build.bat [-a x86|x64] [-t relwithdebinfo|debug|release]
 [--tests on|off] [-j N]`。脚本自己初始化 VS 环境；x86 用 Qt 5.15.2，
 x64 用 Qt 6.8.3；省略 `-j` 时并行度交给 `cmake --build` 决定。默认是
-x86 + RelWithDebInfo + Qt 5.15.2，且不跑测试；需要测试时显式传
+x64 + RelWithDebInfo + Qt 6.8.3，且不跑测试；需要测试时显式传
 `--tests on`。
 
 ```bash
@@ -344,7 +345,7 @@ clang-format --dry-run --Werror <file>
 
 - 版本号写在顶层 `project(qlitemd VERSION x.y.z ...)`；tag 用 `vx.y.z`，
   发布 workflow 会校验两者一致。
-- 推送 `v*` tag 触发 `.github/workflows/release.yml`：Qt 5.15.2 x64
+- 推送 `v*` tag 触发 `.github/workflows/release.yml`：Qt 6.8.3 x64
   构建、跑测试、安装 `Runtime + Licenses`、用 Inno Setup 生成安装包，
   并把 exe 对应的 PDB 打成 zip。
 - 安装包脚本是 `scripts/installer/qt_md_viewer.iss`；使用 Inno Setup 6.x。

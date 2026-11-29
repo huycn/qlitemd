@@ -6,6 +6,15 @@ Release for details.
 
 ## Unreleased
 
+### Changed
+
+- Release binaries (installer, PDB archive, core SDK) are built with
+  Qt 6.8.3 x64 instead of Qt 5.15.2; the installer requires Windows 10 or
+  later. Qt 5.12-5.15 remains a supported build configuration.
+- Without `-DQLITEMD_QT_MAJOR`, CMake now picks Qt 6 when it can find one
+  and falls back to Qt 5; pass `-DQLITEMD_QT_MAJOR=5` to force Qt 5 when
+  both kits are visible. Existing build directories keep their cached value.
+
 ## 0.9.0 - 2026-11-27
 
 ### Added

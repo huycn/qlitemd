@@ -109,8 +109,13 @@ QByteArray PayloadHash(const QString& kind) {
   }
   QCryptographicHash hash(QCryptographicHash::Sha256);
   for (const BytecodePayload& payload : payloads) {
-    hash.addData(payload.name, strlen(payload.name));
-    hash.addData(reinterpret_cast<const char*>(payload.data), payload.size);
+    // fromRawData avoids a copy; the QByteArray overload is not deprecated
+    // in either Qt 5.12 or Qt 6.
+    hash.addData(QByteArray::fromRawData(
+        payload.name, static_cast<int>(strlen(payload.name))));
+    hash.addData(
+        QByteArray::fromRawData(reinterpret_cast<const char*>(payload.data),
+                                static_cast<int>(payload.size)));
   }
   const QByteArray result = hash.result();
   cache.insert(kind, result);

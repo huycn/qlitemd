@@ -9,7 +9,7 @@ QuickJS 中完成；QuickJS 同时负责运行 MathJax 与 mermaid.js；公式�
 
 [![Build](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Qt](https://img.shields.io/badge/Qt-5.14%2B-green.svg)](#构建要求)
+[![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#构建要求)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#构建要求)
 
 [English](README.md) · [应用](apps/qt_md_viewer) · [文档](docs/)
@@ -159,28 +159,30 @@ MarkdownRenderService（worker 池）
 - CMake 3.19 或更高
 - Ninja
 - 支持 C++17 的编译器
-- Qt 5.14 或更高，或 Qt 6.x；需要 Core、Gui、Widgets、Svg、Network、
+- Qt 5.12 或更高，或 Qt 6.x；需要 Core、Gui、Widgets、Svg、Network、
   PrintSupport 和 Test 模块
 
 已验证配置：
 
 | Qt | 架构 | 状态 |
 | --- | --- | --- |
+| Qt 6.8.3 | x64 | 发布套件：库、测试、`qt_md_viewer`、安装包；运行时界面尚未验证 |
 | Qt 5.15.2 | x86 | 库、测试、`qt_md_viewer`、安装 |
-| Qt 5.14.2 | x64 | 库、测试、`qt_md_viewer` |
-| Qt 6.8.3 | x64 | 库、测试和 `qt_md_viewer` 构建；运行时界面尚未验证 |
 | Qt 6.8.3 | x64（Linux） | CI 中构建库并运行测试；`qt_md_viewer` 暂不构建 |
-| Qt 5.12.12 | x64 | 不支持；最低要求 Qt 5.14 |
+| Qt 5.12.8 | x64（WSL/Ubuntu 20.04） | 库、测试、`qt_md_viewer` |
 
 Windows + MSVC 是主平台。Linux 的库与测试已由 CI（Ubuntu 24.04 +
-Qt 6.8.3）覆盖；`qt_md_viewer` 尚未在 Linux 上构建。Ubuntu 20.04 自带
-Qt 5.12.8，低于最低要求 Qt 5.14，需要安装更新的 Qt 或 Qt 6。
+Qt 6.8.3）覆盖；`qt_md_viewer` 尚未在 Linux 上构建。Ubuntu 20.04 自带的
+Qt 5.12.8 也能构建库、测试与 `qt_md_viewer`。
 
 ## 构建
 
 Windows 下请在 Visual Studio 开发者命令行中执行。
 
-Linux 下把 `CMAKE_PREFIX_PATH` 指向 Qt 5.14+ 或 Qt 6。CI 的 Linux job
+不传 `-DQLITEMD_QT_MAJOR` 时，CMake 能找到 Qt 6 就用 Qt 6，否则用 Qt 5；
+两套都装了又要 Qt 5 时显式传 `-DQLITEMD_QT_MAJOR=5`。
+
+Linux 下把 `CMAKE_PREFIX_PATH` 指向 Qt 5.12+ 或 Qt 6。CI 的 Linux job
 关闭 `qt_md_viewer`，用 Qt 6.8.3 构建库并运行测试。
 
 ```bash
@@ -277,8 +279,8 @@ cmake --install build --component Licenses
 
 ## 发布
 
-匹配 `v*` 的 tag 会通过 GitHub Actions 构建 Qt 5.15.2 x64 Windows
-安装包和 PDB 归档。安装包包含 `qt_md_viewer`、Qt 运行时和许可证文件；
+匹配 `v*` 的 tag 会通过 GitHub Actions 构建 Qt 6.8.3 x64 Windows
+安装包（需 Windows 10 及以上）和 PDB 归档。安装包包含 `qt_md_viewer`、Qt 运行时和许可证文件；
 SDK 仍通过独立的 install 组件发布。
 
 ## 应用
@@ -325,7 +327,6 @@ SDK 仍通过独立的 install 组件发布。
 - PDF 导出按页面高度切分布局，超长元素可能被切在页缝上。
 - Linux 和 Qt 6 已有库/测试构建覆盖；`qt_md_viewer` 的 Linux 运行时和
   界面验证仍未完成。
-- Ubuntu 20.04 自带的 Qt 5.12.8 低于最低要求 Qt 5.14，需要安装更新的 Qt。
 - 仓库不重新分发微软 Segoe Fluent Icons 字体；FluentUI 使用系统
   `Segoe Fluent Icons`，缺失时回退到 `Segoe MDL2 Assets`。两者都没有
   的机器会显示占位方框。
@@ -353,7 +354,7 @@ qlitemd 建立在这些开源项目之上，感谢它们的维护者和贡献者
 | [FluentUIStyle](https://github.com/XHY-ChuJian/FluentUIStyle) | 4.0 | Fluent UI 外壳（`qt_md_viewer`） | MIT |
 | [MiSans](https://hyperos.mi.com/font) | 4.009 | `qt_md_viewer` 界面字体（随包分发） | MiSans 字体许可 |
 | [GoogleTest](https://github.com/google/googletest) | 1.17.0 | 测试 | BSD-3-Clause |
-| [Qt](https://www.qt.io/) | 5.14+ / 6.x | 应用框架（外部依赖） | LGPLv3 / GPLv3 / 商业许可 |
+| [Qt](https://www.qt.io/) | 5.12+ / 6.x | 应用框架（外部依赖） | LGPLv3 / GPLv3 / 商业许可 |
 
 表中的版本是本仓库内置的快照版本，上游可能已有更新。完整许可证文本见
 [NOTICE](NOTICE)，安装后也会放在 `licenses/` 下。

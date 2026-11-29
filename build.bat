@@ -7,8 +7,8 @@ setlocal EnableExtensions EnableDelayedExpansion
 ::   build.bat [-a x86|x64] [-t debug|release|relwithdebinfo]
 ::             [--tests on|off | --no-tests] [-j N]
 ::
+::   x64 -> VS2022 + Qt 6.8.3 msvc2022_64 (default)
 ::   x86 -> VS2019 + Qt 5.15.2 msvc2019
-::   x64 -> VS2022 + Qt 6.8.3 msvc2022_64
 ::
 :: Override the kits with:
 ::   QLITEMD_QT5_X86  (default D:\Qt22\5.15.2\msvc2019)
@@ -112,7 +112,7 @@ echo [ERROR] unknown argument: %~1
 goto :usage
 
 :apply_defaults
-if not defined ARCH set "ARCH=x86"
+if not defined ARCH set "ARCH=x64"
 if not defined CONFIG set "CONFIG=relwithdebinfo"
 if not defined TESTS set "TESTS=off"
 
@@ -293,15 +293,15 @@ exit /b 1
 echo Usage: build.bat [-a arch] [-t type] [--tests on^|off] [-j N]
 echo.
 echo Options:
-echo   -a, --arch ^<x86^|x64^>      x86 (default) = VS2019 + Qt 5.15.2
-echo                             x64           = VS2022 + Qt 6.8.3
+echo   -a, --arch ^<x64^|x86^>      x64 (default) = VS2022 + Qt 6.8.3
+echo                             x86           = VS2019 + Qt 5.15.2
 echo   -t, --type ^<type^>         relwithdebinfo (default), debug or release
 echo       --tests ^<on^|off^>      run MARKDOWN tests after build (default off)
 echo       --no-tests            same as --tests off
 echo   -j, --jobs ^<N^>            build parallelism; omit for CMake's default
 echo   -h, --help                show this help
 echo.
-echo Defaults: -a x86 -t relwithdebinfo --tests off (Qt 5.15.2);
+echo Defaults: -a x64 -t relwithdebinfo --tests off (Qt 6.8.3);
 echo           omit -j to let CMake choose the parallelism.
 echo.
 echo Examples (flag order does not matter):
