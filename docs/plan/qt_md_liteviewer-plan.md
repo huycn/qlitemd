@@ -1,6 +1,6 @@
 # qt_md_liteviewer: plan
 
-Status: Phases 1-2 done; next is Phase 3. Update the **Progress** section at the end of every session.
+Status: Phases 1-5 done; next is Phase 6. Update the **Progress** section at the end of every session.
 
 ## Goal
 
@@ -123,10 +123,10 @@ Each phase should fit in one session and leave the build green. Finish a phase w
       scroll position.
 
 ### Phase 3: Single instance and multiple windows
-- [ ] Measure first: compare 3 separate processes against 1 process with 3 windows
+- [x] Measure first: compare 3 separate processes against 1 process with 3 windows
       (peak and steady memory for the same 3 documents). Record the numbers in
       **Progress**. This is the baseline for the expected saving.
-- [ ] `SingleInstance`:
+- [x] `SingleInstance`:
   - The server name is per user (for example `mdview-<user name hash>`).
   - The client connects; on success it sends a message with its working directory, the
     absolute file paths and the activation token, waits for an acknowledgement, and the
@@ -134,21 +134,21 @@ Each phase should fit in one session and leave the build green. Finish a phase w
   - If the connection fails, the process becomes the server. A stale socket left by a
     crash is cleared with `QLocalServer::removeServer()` before `listen()`. If `listen()`
     loses a race, it retries the client path once.
-- [ ] Message format: versioned, length-prefixed UTF-8 JSON
+- [x] Message format: versioned, length-prefixed UTF-8 JSON
       (`{"v":1,"cwd":...,"files":[...],"token":...}`). Keep parsing and encoding as pure
       functions.
-- [ ] `LiteViewerApp::OpenPaths()` opens one window per path. New windows are cascaded from
+- [x] `LiteViewerApp::OpenPaths()` opens one window per path. New windows are cascaded from
       the active one, raised and activated.
-- [ ] Window activation:
+- [x] Window activation:
   - Wayland: forward `XDG_ACTIVATION_TOKEN` from the client environment and apply it
     (Qt 6 xdg-activation) before `requestActivate()`. Otherwise the window may open
     behind others; that is acceptable as a fallback.
   - X11 and Windows: `raise()` and `activateWindow()`.
-- [ ] File > New Window (Ctrl+N); Close Window (Ctrl+W); Quit (Ctrl+Q) closes all.
-- [ ] `--new-instance` flag; `--smoke` and `--screenshot` imply it, so CI never talks to
+- [x] File > New Window (Ctrl+N); Close Window (Ctrl+W); Quit (Ctrl+Q) closes all.
+- [x] `--new-instance` flag; `--smoke` and `--screenshot` imply it, so CI never talks to
       a user's running instance.
-- [ ] Link `Qt::Network` (`QLocalServer` lives there) in the app's CMake.
-- [ ] Tests:
+- [x] Link `Qt::Network` (`QLocalServer` lives there) in the app's CMake.
+- [x] Tests:
   - Message encode/decode round-trip, including rejecting bad or short messages.
   - Server/client hand-off in one test process with a unique server name.
 - Done when, with a running `mdview`, `mdview a.md b.md` opens two new windows in the
@@ -156,31 +156,34 @@ Each phase should fit in one session and leave the build green. Finish a phase w
   works.
 
 ### Phase 4: Themes
-- [ ] `ThemeFollower`:
+- [x] `ThemeFollower`:
   - On Qt 6.5 and later, `QStyleHints::colorScheme()` and `colorSchemeChanged`.
   - Otherwise, palette lightness (`Window` < 128) and `ApplicationPaletteChange`.
-  - It emits `themeChanged(MarkdownTheme)`.
-- [ ] View > Theme: Auto / Light / Dark (a radio group). `--theme light|dark|auto`
+  - It emits `systemDarkChanged(bool)`; the app resolves the mode to a
+    `MarkdownTheme`.
+  - Linux (added during the phase): the xdg-desktop-portal color-scheme comes
+    first, because Qt's KDE theme can disagree with it.
+- [x] View > Theme: Auto / Light / Dark (a radio group). `--theme light|dark|auto`
       overrides it for one run.
-- [ ] Unit test for the mode/scheme -> `MarkdownTheme` mapping. Keep it a pure function
+- [x] Unit test for the mode/scheme -> `MarkdownTheme` mapping. Keep it a pure function
       so no platform is needed.
-- [ ] Manual check: switch the desktop to dark (KDE / GNOME through the portal) and
+- [ ] (User) Manual check: switch the desktop to dark (KDE / GNOME through the portal) and
       confirm that the window and the content follow it live.
 - Note: on GNOME/Hyprland, Qt only sees dark mode through xdg-desktop-portal or the gtk3
   platform theme. Document this in the README.
 
 ### Phase 5: Reading tools
-- [ ] Zoom: Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel. The current zoom shows in the
+- [x] Zoom: Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel. The current zoom shows in the
       status bar.
-- [ ] `FindBar`:
+- [x] `FindBar`:
   - Ctrl+F opens it and Esc closes it.
   - Searches as you type (incremental).
   - Enter/F3 goes to the next match, Shift+F3 to the previous one.
   - Shows "3 of 12" and a wrap notice.
   - Has a case-sensitive toggle.
-- [ ] `OutlineDock`: a heading tree built from `outline()`, refreshed on `outlineChanged`.
+- [x] `OutlineDock`: a heading tree built from `outline()`, refreshed on `outlineChanged`.
       Clicking a heading calls `ScrollToAnchor`. Toggle it with Ctrl+Shift+O.
-- [ ] Tests:
+- [x] Tests:
   - Outline -> tree building (level nesting) as pure logic.
   - The find-bar state, using QtTest offscreen.
 
@@ -289,3 +292,201 @@ Add one line per session: date, phase, what was done, anything left half-done.
     file manager.
   - Known library issue (not fixed here): if a watchdog reload fails inside
     `MarkdownView::OnReloadTick`, the widget shows its own Chinese message in the view.
+- 2026-11-29: Phase 3 done.
+  - Memory baseline: README.md, `examples/avalonia_mdhtml/sample.md` and
+    `docs/plan/resvg与merman渲染后端接入方案.md`, measured 10 s after launch, offscreen.
+    - 3 separate processes: RSS 288 MB, PSS 154 MB.
+    - 1 process with 3 windows: RSS 175 MB, PSS 121 MB.
+    - Saving: about 33 MB PSS (21%), or 113 MB RSS. Peak equalled steady at 10 s.
+  - New modules:
+    - `handoff_message`: pure encode/decode of the length-prefixed JSON frame
+      (1 MB cap, one frame per connection, trailing bytes rejected), path resolution
+      against the sender's cwd, and the per-user server name (`mdview-` + 16 hex
+      chars of SHA-256 of the home directory).
+    - `single_instance`: `Start()` returns Primary, Forwarded or Standalone.
+      - It tries to forward first. If that fails, it takes a `QLockFile` next to the
+        socket, then calls `removeServer` and `listen` with `UserAccessOption`.
+      - The lock replaces the "retry once after a lost listen race" idea: two
+        racing launches can no longer both remove the socket and listen.
+      - `setStaleLockTime(0)`, so a long-running primary never looks stale by age;
+        a crashed owner is still detected through its PID.
+      - If the lock is held but nobody answers, it retries for 3 s, then runs
+        standalone.
+      - The server acknowledges with one byte before opening windows, and drops a
+        peer that is malformed or silent for 5 s.
+    - `window_placement`: pure `CascadePosition` (32 px step, starts over at the
+      screen's top-left when the window would leave the available area).
+  - `LiteViewerApp::OpenHandoff`: one window per file, each cascaded from the one
+    before (activation is asynchronous, so the active window is not a reliable
+    reference). The last window is raised and activated.
+  - Wayland activation: the client reads `XDG_ACTIVATION_TOKEN` before
+    `QApplication` exists; the primary puts it back into that variable right
+    before `activateWindow()`, only on the wayland platform. Qt 6's xdg-shell plugin
+    reads the variable when a window requests activation (checked in the
+    6.12 plugin). Qt 5 on Wayland has no xdg-activation, so windows may open
+    behind others there.
+  - File menu: New Window (Ctrl+N) and Close Window (Ctrl+W). Quit still closes all.
+  - `--new-instance` added. `--smoke` and `--screenshot` never touch the instance:
+    they return before `SingleInstance` is created.
+  - CMake: `Network` is added to the Qt components when the liteviewer option is on;
+    the app links `Qt::Network`.
+  - Tests:
+    - `test_liteviewer_logic`: 34 tests (hand-off message and placement added).
+    - New `test_liteviewer_instance`: 6 tests, with a real `QLocalServer` under a
+      unique name, and the client running on a thread.
+    - `test_liteviewer_app`: 20 tests (hand-off, New Window, Close Window).
+  - Results:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; instance and app tests passed 10 runs
+      in a row.
+    - Linux Qt 5: builds, and the 3 liteviewer tests pass.
+  - End-to-end (offscreen, isolated HOME): a running `mdview a.md`, then
+    `mdview b.md c.md` forwards and exits 0 in about 20 ms, with one process
+    left. After `kill -9`, the stale socket and lock remain, and the next launch
+    takes over. `--new-instance` gives a second process.
+  - Gotcha: Qt 5 cannot assign a brace list to `QStringList` (ambiguous
+    `operator=`); wrap it in `QStringList({...})`.
+  - The socket and lock live in `QDir::tempPath()`, so launches with a different
+    `TMPDIR` get separate instances.
+  - Not done: a manual check on the real desktop (Wayland activation, cascading on
+    X11 or Windows) and a Windows build.
+- 2026-11-29: Phase 3 security hardening (the socket used to sit in the shared `/tmp`
+  with a predictable name).
+  - Threats:
+    - Another local user plants a socket at that name: our client would send it the
+      cwd, file paths and activation token, and exit 0 on its fake ack.
+    - Another user plants the `.lock`: single instance is gone, plus a 3 s wait on
+      every launch.
+    - On Windows the pipe namespace is machine-wide, and a pipe server may
+      impersonate its clients.
+  - New `instance_security` module:
+    - `InstanceEndpoint {server_name, lock_path}`.
+    - Unix: both files live in `$XDG_RUNTIME_DIR` when it is private. Otherwise they
+      go in `<temp>/mdview-<uid>`, created 0700. The directory is checked with
+      `lstat` (no symlinks, owned by us, no group or other bits); if the check
+      fails, mdview runs alone. The socket path is capped at 100 bytes.
+    - Windows: the pipe name carries the session ID (`-s<id>`), and the lock lives
+      in the per-user `%TEMP%`.
+    - `PeerIsCurrentUser`:
+      - Linux: `SO_PEERCRED`; other Unix: `getpeereid`.
+      - Windows: `GetNamedPipe{Server,Client}ProcessId`, then the process token's
+        user SID compared with `EqualSid`.
+      - Any error counts as a different user (fail closed).
+      - The client checks before sending anything, and the server checks before
+        reading.
+    - Windows `ConnectToInstance` opens the pipe itself with `CreateFileW` at
+      `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION` (overlapped), then hands
+      it to `QLocalSocket::setSocketDescriptor`.
+  - The Win32 code is in the Qt-free `win_pipe_security.{h,cpp}` (Windows-only
+    sources; links `advapi32`).
+  - Tests:
+    - `test_liteviewer_instance` is now 16 tests: private-directory rules, the
+      XDG and temp fallback, a squatted 0777 fallback, the path-length cap, a
+      same-user peer pair, an unconnected socket, and endpoints per test in a
+      `QTemporaryDir`.
+  - Verified:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; the instance test passed 10 runs.
+    - Linux Qt 5: the liteviewer tests pass.
+    - An impostor socket served from a rootless Podman container as another host
+      UID: our client logged "owned by another user", the impostor received 0
+      bytes, and the launch became primary. The same server running as us got the
+      82-byte message.
+    - `win_pipe_security.cpp` compiles with MinGW (`-Wall -Wextra -Wpedantic`) in
+      an Arch container.
+    - End-to-end: the socket and lock live in `/run/user/1000`; with
+      `XDG_RUNTIME_DIR` unset, in `$TMPDIR/mdview-1000` (0700); with that
+      directory squatted at 0777, mdview runs alone.
+  - Gotcha: Unix socket paths cap at about 104-108 bytes, and a deep `TMPDIR` (like
+    the Claude scratchpad) exceeds it. mdview then runs alone and says so.
+  - Not done: a real Windows build and run (the Qt side of `ConnectToInstance`, the
+    pipe DACL and the peer check against a second account).
+- 2026-11-29: Phase 4 done.
+  - Finding on this machine (KDE Plasma, Wayland, Qt 6.12):
+    - Qt's KDE platform theme reports Light, because `kdeglobals` sets no color
+      scheme, so it falls back to Breeze Light.
+    - The xdg-desktop-portal says "prefer dark" (`color-scheme` = 1).
+    - That is why the viewer did not follow the dark theme.
+  - `ThemeFollower` (sources, first known wins):
+    1. Linux: the portal through the new `PortalColorScheme`, a Qt DBus `ReadOne`,
+       falling back to `Read`, with a 500 ms timeout, plus the `SettingChanged`
+       signal.
+    2. Qt 6.5+: `QStyleHints::colorScheme` and `colorSchemeChanged`.
+    3. Palette lightness (`Window` < 128) through `ApplicationPaletteChange` on
+       qApp.
+    - The rules are pure functions: `PortalColorPreference` and
+      `CombineSystemDark`.
+  - Modes: `ThemeMode` Auto/Light/Dark, with `ParseThemeMode`, `ThemeModeName` and
+    `ResolveTheme`.
+    - View > Theme is a radio group; the mode is app-wide, and a change in one
+      window updates every window's check mark and theme.
+    - It is saved in QSettings `theme_mode` (an unknown value means Auto). Phase 6
+      folds this into `LiteViewerSettings`.
+    - `--theme auto|light|dark` lasts one run and is not saved. It is ignored when
+      the files are handed to a running mdview, and it also applies to `--smoke`
+      and `--screenshot`. A bad value exits 64.
+  - Forced Light or Dark calls `QStyleHints::setColorScheme` on Qt 6.8+, so the
+    window chrome can follow where the platform supports it. The app resets it to
+    Unknown on exit or when returning to Auto. The KDE theme ignores it (probed),
+    so on this machine the frame and menus stay light; that is a KDE color-scheme
+    setting, not something the app paints.
+  - Gotcha: `MarkdownView::SetTheme` re-renders documents but not the placeholder
+    page, so the window remembers its placeholder text and re-shows it after a
+    theme change.
+  - CMake: the `DBus` component and `QLITEMD_LITEVIEWER_PORTAL` on UNIX and not
+    APPLE; `portal_color_scheme.{h,cpp}` is a Linux-only source.
+  - Tests:
+    - `test_liteviewer_app` is now 35 tests: mode parsing and resolution, source
+      precedence, portal value mapping, following palette changes, the menu
+      switching every window, saved mode against the one-run override, and pixel
+      checks that the welcome page and a document turn dark.
+    - Its `main` points `DBUS_SESSION_BUS_ADDRESS` at a nonexistent socket, so
+      the desktop's portal never decides a test.
+  - Verified:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; the app test passed 5 runs in a row.
+    - Linux Qt 5: the liteviewer tests pass.
+    - Auto screenshots on this machine are dark through the portal on both Qt 6
+      and Qt 5, and light with no bus.
+    - Live change, using a fake portal on a private `dbus-run-session` bus: dark,
+      then `systemDarkChanged(light)`, then `systemDarkChanged(dark)`.
+  - Not done:
+    - The user's manual check of a real desktop switch.
+    - The README theme note (Phase 8).
+- 2026-11-29: Phase 5 done.
+  - Zoom: View > Zoom In / Zoom Out / Actual Size, plus a permanent "N%" label in
+    the status bar that follows `zoomChanged`. Zoom is per window for now; Phase 6
+    saves it.
+    - Gotcha: `MarkdownView` already owns Ctrl+=, Ctrl+-, Ctrl+0 (window
+      `QShortcut`s) and Ctrl+wheel. A `QAction` with the same keys makes Qt treat
+      them as ambiguous and fire neither.
+    - So the menu items only show the keys after a tab in their text
+      (`WithShortcutHint`) and register no shortcut. A test checks this.
+  - `FindBar` under the view:
+    - Edit > Find (Ctrl+F), Find Next (F3), Find Previous (Shift+F3); Enter and
+      Shift+Enter in the field; Esc or Close hides it and keeps the selection.
+    - It searches as you type (`incremental`) and has a Match case checkbox.
+    - The status shows "3 of 12", ", continued from the top/bottom" on a wrap, or
+      "No results". `FindStatusText` is a pure function; the match index is
+      0-based in qlitehtml.
+    - Next with an empty field opens the bar. Every new render clears the stale
+      match status.
+  - `OutlineDock`: a left dock, hidden by default and toggled by View > Outline
+    (Ctrl+Shift+O, the dock's `toggleViewAction`).
+    - The `QTreeWidget` is rebuilt on `outlineChanged` and fully expanded. A click
+      or Enter calls `ScrollToAnchor`.
+    - The nesting comes from the pure `OutlineParents(levels)`: skipped levels nest
+      under the nearest shallower heading, and a document that starts at h2 gets h2
+      roots.
+  - Menus are now File, Edit, View. The central widget is a container holding the
+    view and the find bar.
+  - Tests:
+    - `test_liteviewer_logic` is 38 tests (4 for the outline tree).
+    - `test_liteviewer_app` is 45 tests: find stepping, wrap texts, match case,
+      no results, clearing, open on an empty Next, Close, Esc (with the window
+      activated), the status reset on a new render, the outline nesting and
+      rebuild, click-to-scroll, the outline toggle, zoom actions with the label,
+      and zoom items claiming no keys.
+  - Verified:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; the app test passed 5 runs in a row.
+    - Linux Qt 5: the liteviewer tests pass.
+    - A full-window grab (temporary test, since removed) shows the outline, the
+      find bar ("1 of 7" with the match highlighted and scrollbar marks) and 110%.
+  - Not done: a manual check of keyboard focus and the real Ctrl+wheel on a desktop.
