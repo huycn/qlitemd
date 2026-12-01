@@ -1,0 +1,120 @@
+name: qtmdview CI
+
+# Builds and tests qtmdview (apps/qt_md_liteviewer) on every push to master
+# and on pull requests into it. Same runners, Qt and build type as
+# qtmdview-release.yml, so a green push predicts a green release; packaging
+# is left to the release.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qtmdview-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.8.3'
+  # Only the library, its tests and qtmdview; the other apps stay off.
+  CMAKE_APP_OPTIONS: >-
+    -DQLITEMD_BUILD_QT_MD_LITEVIEWER=ON
+    -DQLITEMD_BUILD_QT_MD_VIEWER=OFF
+    -DQLITEMD_BUILD_QT_MD_OBSERVATORY=OFF
+    -DQLITEMD_BUILD_SHELL_DEMOS=OFF
+
+jobs:
+  windows-x64:
+    name: Windows x64 (Qt 6)
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+          cache-key-prefix: qlitemd-qt
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          -DQLITEMD_QT_MAJOR=6
+          -DQLITEMD_SVG_BACKEND=resvg
+          ($env:CMAKE_APP_OPTIONS -split ' ')
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -L MARKDOWN
+
+      - name: Smoke qtmdview
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          .\build\bin\qtmdview.exe --smoke README.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  linux-x64:
+    name: Linux x86_64 (Qt 6)
+    # The release's runner: the AppImage is built here for glibc 2.35.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          install-deps: true
+          cache: true
+          cache-key-prefix: qlitemd-qt-linux-jammy
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DQLITEMD_QT_MAJOR=6
+          -DQLITEMD_SVG_BACKEND=resvg
+          $CMAKE_APP_OPTIONS
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure -L MARKDOWN
+
+      - name: Smoke qtmdview
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/bin/qtmdview --smoke README.md

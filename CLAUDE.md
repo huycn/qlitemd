@@ -359,9 +359,9 @@ clang-format --dry-run --Werror <file>
 
 - 版本号写在顶层 `project(qlitemd VERSION x.y.z ...)`；tag 用 `vx.y.z`，
   发布 workflow 会校验两者一致。
-- 推送 `v*` tag 触发 `.github/workflows/release.yml`：Qt 6.8.3 x64
-  构建、跑测试、安装 `Runtime + Licenses`、用 Inno Setup 生成安装包，
-  并把 exe 对应的 PDB 打成 zip。
+- `.github/workflows/release.yml` is manual only (workflow_dispatch): Qt 6.8.3
+  x64 构建、跑测试、安装 `Runtime + Licenses`、用 Inno Setup 生成安装包，
+  并把 exe 对应的 PDB 打成 zip。`v*` tags now release qtmdview (below).
 - 安装包脚本是 `scripts/installer/qt_md_viewer.iss`；使用 Inno Setup 6.x。
 - Release body 只取 CHANGELOG 里当前版本那一节，由
   `scripts/extract_changelog_section.py` 在发布 job 里生成；不要把整份
@@ -375,13 +375,15 @@ clang-format --dry-run --Werror <file>
 - 发布构建：`resvg + ratex + QuickJS`，Mermaid 同时带 merman 与
   mermaid.js（运行时可切，默认 auto）。
 - qtmdview is released on its own by `.github/workflows/qtmdview-release.yml`:
-  push a tag `qtmdview-vX.Y.Z` (must equal the CMake version; `v*` tags are
-  the library release). It builds only qtmdview, as `Release` with no debug
+  push a tag `vX.Y.Z` (must equal the CMake version). It builds only qtmdview, as `Release` with no debug
   info (no PDB, stripped on Linux), unlike the library's `RelWithDebInfo`.
   Outputs: `qtmdview-<ver>-windows-x64.zip` (portable, VC++ runtime included)
   and `qtmdview-<ver>-linux-x86_64.AppImage` (built on Ubuntu 22.04 with
   linuxdeploy; desktop entry `apps/qt_md_liteviewer/resources/qtmdview.desktop`).
   Run it by hand (workflow_dispatch) to get the packages without releasing.
+- `.github/workflows/qtmdview-ci.yml` builds and tests qtmdview (Windows x64
+  and Ubuntu 22.04, Qt 6.8.3, `Release`) on every push to `master` and on PRs
+  into it. `build.yml` (the full upstream matrix) only runs on `main`.
 
 ## 变更流程
 

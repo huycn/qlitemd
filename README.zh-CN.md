@@ -286,9 +286,13 @@ cmake --install build --component Licenses
 
 ## 发布
 
-匹配 `v*` 的 tag 会通过 GitHub Actions 构建 Qt 6.8.3 x64 Windows
-安装包（需 Windows 10 及以上）和 PDB 归档。安装包包含 `qt_md_viewer`、Qt 运行时和许可证文件；
-SDK 仍通过独立的 install 组件发布。
+匹配 `v*` 的 tag 发布 `qtmdview`（`.github/workflows/qtmdview-release.yml`）：
+Windows x64 便携 zip 与 Linux x86_64 AppImage，tag 必须与 CMake 项目版本一致。
+推送到 `master` 时由 `qtmdview-ci.yml` 构建并测试。
+
+`qt_md_viewer` 安装包（Qt 6.8.3 x64 Windows 安装包，需 Windows 10 及以上，
+附 PDB 归档；SDK 仍通过独立的 install 组件发布）由 `release.yml` 构建，
+现在只能手动触发（workflow_dispatch）。
 
 ## 应用
 

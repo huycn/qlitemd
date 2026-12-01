@@ -296,8 +296,11 @@ class MarkdownView : public QWidget {
   void ApplyPageBackground();
   void ShowMessage(const QString& text);
   void WatchCurrentFile();
+  void UnwatchAll();
   void OnFileChanged();
   void OnReloadTick();
+  // Re-reads the file after its folder changed; reloads only on new text.
+  void CheckFileContent();
   void SetZoom(qreal factor);
   // 定时器到点：应用最后一档缩放
   void ApplyPendingZoom();
@@ -317,6 +320,8 @@ class MarkdownView : public QWidget {
   QFileSystemWatcher* watcher_ = nullptr;
   // "先删后建"保存时用来等文件回来，见 OnFileChanged
   QTimer* reload_timer_ = nullptr;
+  // Lets a write finish before CheckFileContent reads the file.
+  QTimer* settle_timer_ = nullptr;
   // 缩放合并：连续滚轮/快捷键只应用最后一档
   QTimer* zoom_timer_ = nullptr;
   int reload_attempts_ = 0;

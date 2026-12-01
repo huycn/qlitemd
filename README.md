@@ -331,10 +331,14 @@ cmake --install build --component Licenses
 
 ## Releases
 
-Tags matching `v*` build a Qt 6.8.3 x64 Windows installer (Windows 10 or
-later) and a PDB archive
-through GitHub Actions. The installer contains `qt_md_viewer`, its Qt runtime and
-the license files; the SDK remains a separate install component.
+Tags matching `v*` release `qtmdview` (`.github/workflows/qtmdview-release.yml`):
+a portable Windows x64 zip and a Linux x86_64 AppImage. The tag must equal the
+CMake project version. Pushes to `master` are built and tested by
+`qtmdview-ci.yml`.
+
+The `qt_md_viewer` installer release (a Qt 6.8.3 x64 Windows installer, Windows
+10 or later, plus a PDB archive; the SDK remains a separate install component)
+is `release.yml`, which now runs only by hand (workflow_dispatch).
 
 ## Example application
 

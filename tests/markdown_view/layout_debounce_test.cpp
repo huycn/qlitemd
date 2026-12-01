@@ -31,12 +31,18 @@ int main(int argc, char** argv) {
 
 namespace {
 
+// Each paragraph is long enough to wrap at both 400px and 800px whatever the
+// glyph widths: a runner whose fonts lack CJK draws it narrow, and a short
+// paragraph then fits one line at either width.
 QString LongDoc() {
   QString text = QStringLiteral("# 标题\n\n");
   for (int i = 0; i < 40; ++i) {
     text += QStringLiteral(
                 "段落 %1：这是一段用来把文档撑得足够长的正文，"
-                "确保纵向滚动条始终存在，避免范围变化干扰布局计数。\n\n")
+                "确保纵向滚动条始终存在，避免范围变化干扰布局计数。"
+                "The quick brown fox jumps over the lazy dog, then keeps "
+                "running across the page so this line has to wrap. "
+                "The quick brown fox jumps over the lazy dog once more.\n\n")
                 .arg(i);
   }
   return text;

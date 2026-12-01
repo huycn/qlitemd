@@ -710,14 +710,20 @@ TEST(MarkdownViewTableTest, TextSizeSettingScalesBodyText) {
 
 TEST(MarkdownViewTableTest, InlineCodeIsSmallerThanBodySize) {
   const QString markdown = QStringLiteral("`MMMMMMMMMMMMMMMMMMMM`\n");
+  // At the 15px default, hinting rounds 13.5px and 15px Consolas to the
+  // same whole-pixel advance on Windows; a large size keeps the 10% visible.
+  MarkdownFonts fonts;
+  fonts.text_size_px = 40;
   MarkdownView themed;
-  themed.resize(640, 200);
+  themed.resize(1000, 200);
   themed.show();
+  themed.SetDocumentFonts(fonts);
   ASSERT_TRUE(SetContentAndWait(themed, markdown, QString()));
 
   MarkdownView body_size;
-  body_size.resize(640, 200);
+  body_size.resize(1000, 200);
   body_size.show();
+  body_size.SetDocumentFonts(fonts);
   body_size.AppendThemeStyleSheet(MarkdownTheme::Light,
                                   QStringLiteral("code { font-size: 1em; }"));
   ASSERT_TRUE(SetContentAndWait(body_size, markdown, QString()));
@@ -727,4 +733,55 @@ TEST(MarkdownViewTableTest, InlineCodeIsSmallerThanBodySize) {
   ASSERT_GT(body_width, 0);
   EXPECT_LT(themed_width, body_width * 0.95)
       << "themed " << themed_width << "px, body size " << body_width << "px";
+}
+
+namespace {
+
+bool WriteText(const QString& path, const QByteArray& content) {
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+         file.write(content) == content.size();
+}
+
+}  // namespace
+
+// The folder is watched too (Windows in-place saves can slip past the file
+// watch), so a change elsewhere in the folder must not reload the document.
+TEST(MarkdownViewLiveReloadTest, OtherFilesInTheFolderDoNotReload) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("doc.md"));
+  ASSERT_TRUE(WriteText(path, "# Doc\n"));
+  MarkdownView view;
+  RenderWaiter loaded(&view);
+  ASSERT_TRUE(view.LoadFile(path));
+  ASSERT_TRUE(loaded.Wait());
+
+  QSignalSpy reloaded(&view, &MarkdownView::documentReloaded);
+  QSignalSpy finished(&view, &MarkdownView::renderFinished);
+  ASSERT_TRUE(WriteText(dir.filePath(QStringLiteral("other.md")), "x\n"));
+  ASSERT_TRUE(QFile::remove(dir.filePath(QStringLiteral("other.md"))));
+  // Longer than the 200ms settle delay, so a check would have run.
+  QTest::qWait(600);
+  EXPECT_EQ(reloaded.count(), 0);
+  EXPECT_EQ(finished.count(), 0);
+}
+
+// An in-place save reaches both watches; the document renders once.
+TEST(MarkdownViewLiveReloadTest, InPlaceSaveReloadsOnce) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("doc.md"));
+  ASSERT_TRUE(WriteText(path, "# Before\n"));
+  MarkdownView view;
+  RenderWaiter loaded(&view);
+  ASSERT_TRUE(view.LoadFile(path));
+  ASSERT_TRUE(loaded.Wait());
+
+  QSignalSpy reloaded(&view, &MarkdownView::documentReloaded);
+  ASSERT_TRUE(WriteText(path, "# After\n"));
+  ASSERT_TRUE(reloaded.wait(30000));
+  EXPECT_TRUE(HtmlOf(view).contains(QStringLiteral("After")));
+  QTest::qWait(600);
+  EXPECT_EQ(reloaded.count(), 1);
 }

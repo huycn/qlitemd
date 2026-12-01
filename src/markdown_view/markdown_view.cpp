@@ -142,6 +142,8 @@ namespace {
 // "先删后建"保存的等待节奏：每 100ms 看一次，最多等 5 秒
 constexpr int kReloadIntervalMs = 100;
 constexpr int kReloadMaxAttempts = 50;
+// How long a folder change must be quiet before the file is read again.
+constexpr int kSettleDelayMs = 200;
 
 // 缩放：步进 1.1 倍，范围与上游示例一致；再大中文会糊、再小认不出字
 constexpr qreal kZoomStep = 1.1;
@@ -315,9 +317,9 @@ QColor SearchHighlightColor(MarkdownTheme theme) {
 }
 
 QString WrapDocument(const QString& body, const QString& css) {
-  // 正文包一层 .md-page：内边距（以及宿主要的限宽/居中）都在这一层做。qlitehtml 里 body
-  // 的尺寸恒等于视口（container_qpainter.cpp 的 hit-test 注释），body 上写
-  // max-width 与自动边距不可靠，必须用普通 div
+  // 正文包一层 .md-page：内边距（以及宿主要的限宽/居中）都在这一层做。qlitehtml
+  // 里 body 的尺寸恒等于视口（container_qpainter.cpp 的 hit-test 注释），body
+  // 上写 max-width 与自动边距不可靠，必须用普通 div
   return QStringLiteral(
              "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
              "<style>%1</style></head><body>"
@@ -684,6 +686,17 @@ void MarkdownView::initSignals() {
   watcher_ = new QFileSystemWatcher(this);
   connect(watcher_, &QFileSystemWatcher::fileChanged, this,
           [this](const QString&) { OnFileChanged(); });
+  // Qt's Windows watcher reports a file only when its modification time
+  // moved, and NTFS may publish that time only when the writer closes the
+  // file, after the change notification was checked and dropped. A watch on
+  // the folder sees every notification, so in-place saves still reload.
+  settle_timer_ = new QTimer(this);
+  settle_timer_->setSingleShot(true);
+  settle_timer_->setInterval(kSettleDelayMs);
+  connect(settle_timer_, &QTimer::timeout, this,
+          &MarkdownView::CheckFileContent);
+  connect(watcher_, &QFileSystemWatcher::directoryChanged, settle_timer_,
+          [this](const QString&) { settle_timer_->start(); });
 
   // 缩放合并：只在停手后排最后一档
   zoom_timer_ = new QTimer(this);
@@ -1769,8 +1782,21 @@ void MarkdownView::ClearDocument() {
   if (reload_timer_ != nullptr) {
     reload_timer_->stop();
   }
-  if (watcher_ != nullptr && !watcher_->files().isEmpty()) {
+  if (settle_timer_ != nullptr) {
+    settle_timer_->stop();
+  }
+  UnwatchAll();
+}
+
+void MarkdownView::UnwatchAll() {
+  if (watcher_ == nullptr) {
+    return;
+  }
+  if (!watcher_->files().isEmpty()) {
     watcher_->removePaths(watcher_->files());
+  }
+  if (!watcher_->directories().isEmpty()) {
+    watcher_->removePaths(watcher_->directories());
   }
 }
 
@@ -1778,16 +1804,20 @@ void MarkdownView::WatchCurrentFile() {
   if (watcher_ == nullptr) {
     return;
   }
-  if (!watcher_->files().isEmpty()) {
-    watcher_->removePaths(watcher_->files());
+  UnwatchAll();
+  if (current_file_.isEmpty()) {
+    return;
   }
-  if (!current_file_.isEmpty() && !watcher_->addPath(current_file_)) {
+  if (!watcher_->addPath(current_file_)) {
     // 监视不上（文件不存在、或系统 inotify/watch 名额满了）就等于没有热重载，
     // 说一声比静默失效强
     emit loadFailed(
         current_file_,
         QStringLiteral("Cannot watch the file; live reload is off"));
+    return;
   }
+  // Best effort: without it, only Windows in-place saves can go unnoticed.
+  watcher_->addPath(QFileInfo(current_file_).absolutePath());
 }
 
 void MarkdownView::OnFileChanged() {
@@ -1813,6 +1843,22 @@ void MarkdownView::OnFileChanged() {
     emit loadFailed(
         current_file_,
         QStringLiteral("Reload failed; keeping the previous content"));
+    return;
+  }
+  markdown_ = text;
+  ApplyDocument(true, true);
+}
+
+void MarkdownView::CheckFileContent() {
+  // A file that left the watch is the delete-then-create save, which
+  // OnFileChanged/OnReloadTick already handle.
+  if (current_file_.isEmpty() || watcher_ == nullptr ||
+      !watcher_->files().contains(current_file_)) {
+    return;
+  }
+  // Folder changes are mostly other files; stay quiet unless the text moved.
+  QString text;
+  if (!ReadMarkdownFile(current_file_, &text) || text == markdown_) {
     return;
   }
   markdown_ = text;

@@ -66,6 +66,12 @@ Release for details.
 
 ### Fixed
 
+- Live reload on Windows: `MarkdownView` also watches the file's folder.
+  Qt's Windows watcher reports a file only when its modification time
+  changed, and NTFS can publish that time only after the change notification
+  was handled, so in-place saves (Notepad and the like) were missed. A
+  folder change now re-reads the file after 200 ms and reloads only if the
+  text differs.
 - Inline code renders at 0.9em instead of the full body size, where its
   monospace glyphs looked larger than the surrounding text (most visible
   in tables). Fenced code blocks keep their fixed 13px.

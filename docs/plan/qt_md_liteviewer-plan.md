@@ -662,3 +662,11 @@ Add one line per session: date, phase, what was done, anything left half-done.
   icon/desktop/rc resources, `run_qtmdview.bat`, and the release workflow
   (`qtmdview-release.yml`, tags `qtmdview-vX.Y.Z`). Settings saved under the
   old name are not migrated.
+- 2026-12-01: release tags are now `vX.Y.Z` (the library's `release.yml` is
+  manual only), and `qtmdview-ci.yml` builds and tests on pushes to master.
+  Fixes for the first release run: `build.yml` still ran `mdview`; the layout
+  debounce test now wraps regardless of the runner's CJK glyph widths; the
+  inline-code size test compares at 40px, where Windows hinting cannot round
+  13.5px and 15px Consolas to the same advance; and `MarkdownView` also
+  watches the file's folder, because Qt's Windows watcher drops in-place
+  saves whose new modification time NTFS publishes only on close.
