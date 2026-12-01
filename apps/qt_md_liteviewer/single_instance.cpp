@@ -32,7 +32,7 @@ SingleInstance::~SingleInstance() = default;
 InstanceRole SingleInstance::Start(const HandoffMessage& message) {
   if (!endpoint_.IsValid()) {
     qWarning(
-        "mdview: no private, short enough path for the instance socket; "
+        "qtmdview: no private, short enough path for the instance socket; "
         "running alone");
     return InstanceRole::kStandalone;
   }
@@ -48,7 +48,7 @@ InstanceRole SingleInstance::Start(const HandoffMessage& message) {
     if (Listen()) {
       return InstanceRole::kPrimary;
     }
-    qWarning("mdview: cannot listen on %s; running alone",
+    qWarning("qtmdview: cannot listen on %s; running alone",
              qPrintable(endpoint_.server_name));
     lock_.reset();
     return InstanceRole::kStandalone;
@@ -64,7 +64,7 @@ InstanceRole SingleInstance::Start(const HandoffMessage& message) {
       return InstanceRole::kForwarded;
     }
   }
-  qWarning("mdview: running instance does not answer; running alone");
+  qWarning("qtmdview: running instance does not answer; running alone");
   return InstanceRole::kStandalone;
 }
 
@@ -76,7 +76,7 @@ bool SingleInstance::Forward(const HandoffMessage& message,
   }
   // Send nothing to an impostor: the paths alone are private.
   if (!PeerIsCurrentUser(&socket, PeerSide::kServer)) {
-    qWarning("mdview: instance socket is owned by another user; ignoring it");
+    qWarning("qtmdview: instance socket is owned by another user; ignoring it");
     return false;
   }
   socket.write(EncodeHandoff(message));

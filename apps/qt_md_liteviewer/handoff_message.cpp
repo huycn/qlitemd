@@ -105,5 +105,5 @@ QString InstanceServerName(const QString& user_key) {
       QCryptographicHash::hash(user_key.toUtf8(), QCryptographicHash::Sha256)
           .toHex()
           .left(16);
-  return QStringLiteral("mdview-") + QString::fromLatin1(hash);
+  return QStringLiteral("qtmdview-") + QString::fromLatin1(hash);
 }

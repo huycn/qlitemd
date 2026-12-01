@@ -9,7 +9,7 @@ class QLocalSocket;
 // Where the single-instance socket and its lock live.
 //
 // Threat model: another local account must not be able to pose as the
-// running mdview (it would learn the paths being opened and swallow the
+// running qtmdview (it would learn the paths being opened and swallow the
 // launch) nor talk to ours. Two layers:
 // - Location: on Unix both files go in a directory only this user can write
 //   ($XDG_RUNTIME_DIR, else a checked 0700 directory in the temp dir), so no
@@ -34,7 +34,7 @@ InstanceEndpoint DefaultInstanceEndpoint(const QString& user_key);
 // True when |path| is a real directory (not a symlink) owned by this user
 // with no group or other permissions.
 bool IsPrivateDirectory(const QString& path);
-// $XDG_RUNTIME_DIR when it is private, else <temp>/mdview-<uid> (created
+// $XDG_RUNTIME_DIR when it is private, else <temp>/qtmdview-<uid> (created
 // 0700 on demand). Empty when neither is private, e.g. someone else created
 // the fallback directory first.
 QString PrivateRuntimeDir();

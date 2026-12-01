@@ -16,7 +16,7 @@ Chromium or Node.js at runtime.
 [![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#requirements)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#requirements)
 
-[中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [mdview](#lightweight-viewer-mdview) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
+[中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [qtmdview](#lightweight-viewer-qtmdview) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
 
 ![qlitemd qt_md_viewer screenshot](docs/images/screenshot.png)
 
@@ -241,9 +241,9 @@ cmake --build build-qt6
 ```
 
 Windows builds generate `build/bin/run_qt_md_viewer.bat`, which sets `PATH`
-and `QT_PLUGIN_PATH` before launching the viewer, and `build/bin/run_mdview.bat`
+and `QT_PLUGIN_PATH` before launching the viewer, and `build/bin/run_qtmdview.bat`
 for the lightweight viewer (it stays in the current directory, so relative
-file arguments work). On Linux, run `build/bin/mdview` directly.
+file arguments work). On Linux, run `build/bin/qtmdview` directly.
 
 Build options:
 
@@ -253,7 +253,7 @@ Build options:
   (default `ON`; set `OFF` for a core-only build)
 - `QLITEMD_BUILD_QT_MD_VIEWER` — build the qt_md_viewer application (default `ON`
   at top level)
-- `QLITEMD_BUILD_QT_MD_LITEVIEWER` — build the lightweight `mdview` viewer
+- `QLITEMD_BUILD_QT_MD_LITEVIEWER` — build the lightweight `qtmdview` viewer
   (default `ON` at top level; forced `OFF` by `QLITEMD_CORE_ONLY` or
   `QLITEMD_BUILD_QT_WIDGET=OFF`)
 - `QLITEMD_BUILD_TESTS` — build the test suite (default `ON` at top level)
@@ -295,7 +295,7 @@ QuickJS), public core headers, license files and a CMake package
 config. Where the platform has the prebuilt library, `bin/merman_ffi.dll` is
 included too. On Windows, `windeployqt` is invoked during
 install, and the in-tree `FluentUI3Style` and `ExWidgets` DLLs are copied next
-to the viewer. The `Runtime` component also installs `bin/mdview` (with
+to the viewer. The `Runtime` component also installs `bin/qtmdview` (with
 `windeployqt` on Windows). On Linux the native backends install to `lib/`,
 and installed binaries find them through an `$ORIGIN`-relative RUNPATH.
 
@@ -360,23 +360,23 @@ image preview/save-as, formula and Mermaid source inspection, HTML/PDF
 export and render-status panel remain. It is also the reference
 integration for host-side policy such as link handling and settings.
 
-## Lightweight viewer (mdview)
+## Lightweight viewer (qtmdview)
 
-`apps/qt_md_liteviewer` builds `mdview`, a small single-document-per-window
+`apps/qt_md_liteviewer` builds `qtmdview`, a small single-document-per-window
 viewer that uses only `qlitemd::markdown_view` and Qt Widgets (no FluentUI,
 no QWindowKit). It runs on Linux and Windows with Qt 5.12+ or Qt 6.
 
 ```bash
-mdview [files...]          # one window per file; no file: reopen the last one
-mdview --theme dark a.md   # auto | light | dark, for this run only
-mdview --new-instance a.md # separate process instead of the running one
-mdview --smoke a.md        # render, then exit 0 (CI)
-mdview --screenshot out.png a.md
+qtmdview [files...]          # one window per file; no file: reopen the last one
+qtmdview --theme dark a.md   # auto | light | dark, for this run only
+qtmdview --new-instance a.md # separate process instead of the running one
+qtmdview --smoke a.md        # render, then exit 0 (CI)
+qtmdview --screenshot out.png a.md
 ```
 
 - One process per user owns every window, so the render service, QuickJS
   runtimes and caches load once (about 21% less memory than three separate
-  processes for three documents). A second `mdview a.md` hands the file to the
+  processes for three documents). A second `qtmdview a.md` hands the file to the
   running instance over a local socket and exits. The socket lives in a
   directory only the user can write (`$XDG_RUNTIME_DIR` on Linux), and both
   ends check that the peer runs as the same user.
@@ -399,8 +399,8 @@ mdview --screenshot out.png a.md
   so the preference is visible. The window frame and menus follow the Qt
   platform theme, not the document theme.
 - Settings (theme, view switches, fonts, zoom, window layout, recent files,
-  last document and scroll position) are stored in the user's `mdview` settings
-  file (`~/.config/qlitemd/mdview.conf` on Linux).
+  last document and scroll position) are stored in the user's `qtmdview` settings
+  file (`~/.config/qlitemd/qtmdview.conf` on Linux).
 
 ## Layout
 
@@ -409,14 +409,14 @@ mdview --screenshot out.png a.md
 - `resources/` — theme CSS and JS payloads for the QuickJS Mermaid/formula paths;
   `resources/licenses/` holds the license texts for those payloads
 - `apps/qt_md_viewer/` — the FluentUI application
-- `apps/qt_md_liteviewer/` — the lightweight `mdview` viewer
+- `apps/qt_md_liteviewer/` — the lightweight `qtmdview` viewer
 - `examples/qt_widget_minimal/` — add_subdirectory consumer smoke example
 - `examples/minimal/` — zero-Qt console example for an installed SDK
 - `examples/avalonia_mdhtml/` — .NET 10/Avalonia validation harness for the shared C ABI
 - `tests/mdhtml/` — headless core GoogleTest suite
 - `tests/markdown_view/` — headless widget GoogleTest suite
 - `tests/qt_md_viewer/` — headless tests for the example's tree/search/bookmark modules
-- `tests/qt_md_liteviewer/` — headless tests for `mdview` (logic, single
+- `tests/qt_md_liteviewer/` — headless tests for `qtmdview` (logic, single
   instance, windows)
 - `cmake/` — package config template and test helpers
 - `demo/shell/` — optional QWindowKit/FluentTitleBar shell experiments
@@ -435,7 +435,7 @@ mdview --screenshot out.png a.md
 - PDF export paginates by slicing the layout, so a very long element can be
   split across pages.
 - Linux and Qt 6 have core/widget test coverage; `qt_md_viewer` runtime and
-  visual sign-off are still pending. `mdview` is built and smoke-tested on
+  visual sign-off are still pending. `qtmdview` is built and smoke-tested on
   Linux and Windows in CI. A separate CI job builds the core with
   no Qt at all.
 - FluentUI uses the system `Segoe Fluent Icons` font and falls back to

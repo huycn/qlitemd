@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- mdview app icon: a page with a folded corner and text lines. -->
+  <!-- qtmdview app icon: a page with a folded corner and text lines. -->
   <rect x="8" y="8" width="240" height="240" rx="52" fill="#2563eb"/>
   <path d="M72 44h80l40 40v124a8 8 0 0 1-8 8H72a8 8 0 0 1-8-8V52a8 8 0 0 1 8-8z" fill="#ffffff"/>
   <path d="M152 44v32a8 8 0 0 0 8 8h32z" fill="#bfd3fb"/>

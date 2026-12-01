@@ -116,6 +116,6 @@ TEST(HandoffMessage, ServerNameIsStablePerUser) {
   const QString name = InstanceServerName(QStringLiteral("/home/alice"));
   EXPECT_EQ(name, InstanceServerName(QStringLiteral("/home/alice")));
   EXPECT_NE(name, InstanceServerName(QStringLiteral("/home/bob")));
-  EXPECT_TRUE(name.startsWith(QStringLiteral("mdview-")));
-  EXPECT_EQ(name.size(), 7 + 16);
+  EXPECT_TRUE(name.startsWith(QStringLiteral("qtmdview-")));
+  EXPECT_EQ(name.size(), 9 + 16);
 }

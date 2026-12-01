@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=mdview
+Name=qtmdview
 GenericName=Markdown Viewer
 Comment=Lightweight Markdown viewer
-Exec=mdview %F
-Icon=mdview
+Exec=qtmdview %F
+Icon=qtmdview
 Terminal=false
 Categories=Office;Viewer;
 MimeType=text/markdown;text/x-markdown;

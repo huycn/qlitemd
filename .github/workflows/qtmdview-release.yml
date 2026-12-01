@@ -1,7 +1,7 @@
-name: mdview release
+name: qtmdview release
 
-# Builds only mdview (apps/qt_md_liteviewer) and publishes it on its own:
-#   - push a tag mdview-vX.Y.Z (X.Y.Z must equal project(qlitemd VERSION)),
+# Builds only qtmdview (apps/qt_md_liteviewer) and publishes it on its own:
+#   - push a tag qtmdview-vX.Y.Z (X.Y.Z must equal project(qlitemd VERSION)),
 #     which builds, tests and creates the GitHub release;
 #   - or run it by hand (workflow_dispatch) to get the packages as workflow
 #     artifacts without releasing anything.
@@ -11,19 +11,19 @@ name: mdview release
 on:
   push:
     tags:
-      - 'mdview-v*'
+      - 'qtmdview-v*'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: mdview-release-${{ github.ref }}
+  group: qtmdview-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   QT_VERSION: '6.8.3'
-  # Only the library, its tests and mdview; the other apps stay off.
+  # Only the library, its tests and qtmdview; the other apps stay off.
   CMAKE_APP_OPTIONS: >-
     -DQLITEMD_BUILD_QT_MD_LITEVIEWER=ON
     -DQLITEMD_BUILD_QT_MD_VIEWER=OFF
@@ -48,9 +48,9 @@ jobs:
             echo "::error::Cannot read the version from CMakeLists.txt"
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/mdview-v* ]]; then
-            version="${GITHUB_REF_NAME#mdview-v}"
-            # mdview's About dialog shows the CMake version; keep them equal.
+          if [[ "$GITHUB_REF" == refs/tags/qtmdview-v* ]]; then
+            version="${GITHUB_REF_NAME#qtmdview-v}"
+            # qtmdview's About dialog shows the CMake version; keep them equal.
             if [ "$version" != "$cmake_version" ]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match CMake version $cmake_version"
               exit 1
@@ -59,7 +59,7 @@ jobs:
             version="${cmake_version}-dev.${GITHUB_SHA::7}"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "::notice title=mdview version::$version"
+          echo "::notice title=qtmdview version::$version"
 
   windows-x64:
     name: Windows x64 (Qt 6)
@@ -105,8 +105,8 @@ jobs:
       - name: Stage
         shell: pwsh
         run: |
-          $stage = "$env:GITHUB_WORKSPACE\mdview-$env:VERSION-windows-x64"
-          # Runtime: mdview.exe, the native backends and (via windeployqt)
+          $stage = "$env:GITHUB_WORKSPACE\qtmdview-$env:VERSION-windows-x64"
+          # Runtime: qtmdview.exe, the native backends and (via windeployqt)
           # Qt; Licenses: project and third-party license texts.
           cmake --install build --prefix $stage --component Runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -121,25 +121,25 @@ jobs:
           Get-ChildItem $stage -Recurse -Include *.pdb | Remove-Item -Force
           Get-ChildItem "$stage\bin" | Select-Object -ExpandProperty Name
 
-      - name: Smoke packaged mdview
+      - name: Smoke packaged qtmdview
         shell: pwsh
         run: |
           # A copy, so the offscreen platform plugin stays out of the package.
-          $smoke = "$env:RUNNER_TEMP\mdview-smoke"
-          Copy-Item "$env:GITHUB_WORKSPACE\mdview-$env:VERSION-windows-x64" $smoke -Recurse
+          $smoke = "$env:RUNNER_TEMP\qtmdview-smoke"
+          Copy-Item "$env:GITHUB_WORKSPACE\qtmdview-$env:VERSION-windows-x64" $smoke -Recurse
           New-Item -ItemType Directory -Force "$smoke\bin\platforms" | Out-Null
           Copy-Item "$env:QT_ROOT_DIR\plugins\platforms\qoffscreen.dll" "$smoke\bin\platforms\"
           # Only the package's own directory: no Qt or MSVC from the runner.
           $env:PATH = "$smoke\bin;C:\Windows\System32;C:\Windows"
           $env:QT_PLUGIN_PATH = ''
           $env:QT_QPA_PLATFORM = 'offscreen'
-          & "$smoke\bin\mdview.exe" --smoke README.md
+          & "$smoke\bin\qtmdview.exe" --smoke README.md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package
         shell: pwsh
         run: |
-          $name = "mdview-$env:VERSION-windows-x64"
+          $name = "qtmdview-$env:VERSION-windows-x64"
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path $name -DestinationPath "dist\$name.zip" -Force
           $hash = (Get-FileHash "dist\$name.zip" -Algorithm SHA256).Hash.ToLower()
@@ -148,7 +148,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: mdview-windows-x64
+          name: qtmdview-windows-x64
           path: dist/*
           if-no-files-found: error
 
@@ -207,11 +207,11 @@ jobs:
 
       - name: Stage AppDir
         run: |
-          # usr/bin/mdview with the native backends in usr/lib, which its
+          # usr/bin/qtmdview with the native backends in usr/lib, which its
           # RUNPATH ($ORIGIN/../lib) already expects.
           cmake --install build --prefix AppDir/usr --component Runtime
           cmake --install build --prefix AppDir/usr --component Licenses
-          strip --strip-unneeded AppDir/usr/bin/mdview AppDir/usr/lib/*.so
+          strip --strip-unneeded AppDir/usr/bin/qtmdview AppDir/usr/lib/*.so
           ls -l AppDir/usr/bin AppDir/usr/lib
 
       - name: Build AppImage
@@ -235,13 +235,13 @@ jobs:
             fi
           done
           export EXTRA_PLATFORM_PLUGINS="$plugins"
-          export LDAI_OUTPUT="mdview-$VERSION-linux-x86_64.AppImage"
+          export LDAI_OUTPUT="qtmdview-$VERSION-linux-x86_64.AppImage"
           export OUTPUT="$LDAI_OUTPUT"
 
           ./linuxdeploy --appdir AppDir \
-            --executable AppDir/usr/bin/mdview \
-            --desktop-file apps/qt_md_liteviewer/resources/mdview.desktop \
-            --icon-file apps/qt_md_liteviewer/resources/icons/mdview.svg \
+            --executable AppDir/usr/bin/qtmdview \
+            --desktop-file apps/qt_md_liteviewer/resources/qtmdview.desktop \
+            --icon-file apps/qt_md_liteviewer/resources/icons/qtmdview.svg \
             --plugin qt \
             --output appimage
 
@@ -256,18 +256,18 @@ jobs:
         run: |
           # Without the runner's Qt on the library path: the bundled one must do.
           unset LD_LIBRARY_PATH QT_PLUGIN_PATH
-          "dist/mdview-$VERSION-linux-x86_64.AppImage" --smoke README.md
+          "dist/qtmdview-$VERSION-linux-x86_64.AppImage" --smoke README.md
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: mdview-linux-x86_64
+          name: qtmdview-linux-x86_64
           path: dist/*
           if-no-files-found: error
 
   release:
     name: GitHub release
-    if: startsWith(github.ref, 'refs/tags/mdview-v')
+    if: startsWith(github.ref, 'refs/tags/qtmdview-v')
     needs: [version, windows-x64, linux-x64]
     runs-on: ubuntu-24.04
     permissions:
@@ -288,10 +288,10 @@ jobs:
       - name: Release notes
         run: |
           {
-            echo "mdview $VERSION, a lightweight Markdown viewer built on qlitemd."
+            echo "qtmdview $VERSION, a lightweight Markdown viewer built on qlitemd."
             echo
-            echo "- Windows x64: unzip \`mdview-$VERSION-windows-x64.zip\` and run \`bin/mdview.exe\`."
-            echo "- Linux x86_64: \`chmod +x mdview-$VERSION-linux-x86_64.AppImage\` and run it."
+            echo "- Windows x64: unzip \`qtmdview-$VERSION-windows-x64.zip\` and run \`bin/qtmdview.exe\`."
+            echo "- Linux x86_64: \`chmod +x qtmdview-$VERSION-linux-x86_64.AppImage\` and run it."
             echo
             # The matching CHANGELOG section, when there is one.
             if python3 scripts/extract_changelog_section.py \
@@ -304,6 +304,6 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          name: mdview ${{ env.VERSION }}
+          name: qtmdview ${{ env.VERSION }}
           body_path: release-notes.md
           files: dist/*

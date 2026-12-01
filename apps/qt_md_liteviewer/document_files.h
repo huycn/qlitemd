@@ -4,7 +4,7 @@
 #include <QString>
 #include <QStringList>
 
-// True for extensions mdview opens itself (case-insensitive).
+// True for extensions qtmdview opens itself (case-insensitive).
 bool IsMarkdownFile(const QString& path);
 
 // Checks that |path| is an existing, readable regular file. On failure,

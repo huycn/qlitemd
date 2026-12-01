@@ -9,7 +9,7 @@
 namespace {
 
 QString IniPath(const QTemporaryDir& dir) {
-  return dir.filePath(QStringLiteral("mdview.ini"));
+  return dir.filePath(QStringLiteral("qtmdview.ini"));
 }
 
 }  // namespace

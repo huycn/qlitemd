@@ -64,7 +64,7 @@ QIcon ToolbarIcon(const QString& name, const QColor& color,
 
 QIcon AppIcon() {
   const QByteArray svg =
-      ReadResource(QStringLiteral(":/liteviewer/icons/mdview.svg"));
+      ReadResource(QStringLiteral(":/liteviewer/icons/qtmdview.svg"));
   QIcon icon;
   AddSizes(&icon, svg, {16, 24, 32, 48, 64, 128, 256}, QIcon::Normal);
   return icon;

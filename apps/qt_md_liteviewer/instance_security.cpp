@@ -50,7 +50,7 @@ QString PrivateRuntimeDir() {
   }
   const QString fallback =
       QDir(QDir::tempPath())
-          .filePath(QStringLiteral("mdview-%1")
+          .filePath(QStringLiteral("qtmdview-%1")
                         .arg(static_cast<qulonglong>(::geteuid())));
   // An existing directory is fine as long as it passes the check below.
   ::mkdir(QFile::encodeName(fallback).constData(), S_IRWXU);

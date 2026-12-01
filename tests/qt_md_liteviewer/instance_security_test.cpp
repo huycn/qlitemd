@@ -49,7 +49,8 @@ bool ChangeMode(const QString& path, mode_t mode) {
 }
 
 QString UidDirName() {
-  return QStringLiteral("mdview-%1").arg(static_cast<qulonglong>(::geteuid()));
+  return QStringLiteral("qtmdview-%1")
+      .arg(static_cast<qulonglong>(::geteuid()));
 }
 
 }  // namespace

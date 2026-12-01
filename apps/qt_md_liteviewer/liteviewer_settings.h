@@ -32,12 +32,12 @@ struct ViewOptions {
   bool operator!=(const ViewOptions& other) const { return !(*this == other); }
 };
 
-// mdview reads a little smaller than the library's 15px default. Used while
+// qtmdview reads a little smaller than the library's 15px default. Used while
 // the user has not chosen a text size; headings, formulas and diagram
 // labels follow it.
 constexpr int kLiteViewerTextSizePx = 14;
 
-// What MarkdownView gets for |fonts|: mdview's defaults filled in.
+// What MarkdownView gets for |fonts|: qtmdview's defaults filled in.
 MarkdownFonts LiteViewerDocumentFonts(const MarkdownFonts& fonts);
 
 // The document to reopen at the next start.
@@ -46,7 +46,7 @@ struct LastDocument {
   int scroll = 0;
 };
 
-// Typed access to mdview's QSettings. Every getter validates what it reads:
+// Typed access to qtmdview's QSettings. Every getter validates what it reads:
 // a hand-edited or newer file falls back to the default instead of
 // breaking the app.
 class LiteViewerSettings {

@@ -85,7 +85,7 @@ else()
     set(_qlitemd_liteviewer_default OFF)
 endif()
 option(QLITEMD_BUILD_QT_MD_LITEVIEWER
-    "Build the qt_md_liteviewer application (mdview)" ${_qlitemd_liteviewer_default})
+    "Build the qt_md_liteviewer application (qtmdview)" ${_qlitemd_liteviewer_default})
 option(QLITEMD_INSTALL
     "Install qlitemd targets" ${QLITEMD_IS_TOP_LEVEL})
 option(QLITEMD_CORE_ONLY "Build only the Qt-free mdhtml core (no Qt)" OFF)
@@ -97,7 +97,7 @@ if(QLITEMD_CORE_ONLY)
     set(QLITEMD_BUILD_QT_MD_OBSERVATORY OFF CACHE BOOL
         "Build the qt_md_observatory application" FORCE)
     set(QLITEMD_BUILD_QT_MD_LITEVIEWER OFF CACHE BOOL
-        "Build the qt_md_liteviewer application (mdview)" FORCE)
+        "Build the qt_md_liteviewer application (qtmdview)" FORCE)
 endif()
 if(NOT QLITEMD_BUILD_QT_WIDGET)
     set(QLITEMD_BUILD_QT_MD_VIEWER OFF CACHE BOOL
@@ -105,7 +105,7 @@ if(NOT QLITEMD_BUILD_QT_WIDGET)
     set(QLITEMD_BUILD_QT_MD_OBSERVATORY OFF CACHE BOOL
         "Build the qt_md_observatory application" FORCE)
     set(QLITEMD_BUILD_QT_MD_LITEVIEWER OFF CACHE BOOL
-        "Build the qt_md_liteviewer application (mdview)" FORCE)
+        "Build the qt_md_liteviewer application (qtmdview)" FORCE)
 endif()
 
 set(QLITEMD_SVG_BACKEND "resvg" CACHE STRING "SVG rasterizer: resvg or qtsvg")

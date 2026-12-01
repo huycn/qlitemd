@@ -23,7 +23,7 @@ enum class InstanceRole {
   kStandalone,
 };
 
-// One mdview process per user owns every window. Later launches hand their
+// One qtmdview process per user owns every window. Later launches hand their
 // files over a QLocalSocket and exit.
 //
 // A lock file next to the socket decides who may listen. Without it, two

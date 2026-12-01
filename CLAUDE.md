@@ -226,21 +226,21 @@ clang-format --dry-run --Werror <file>
   `reading_positions` / `text_search` / `navigation_history` / `side_panel`，
   窗口侧再拆出 search / session / bookmark / position 四个控制器；
   侧栏是 side_panel 容器 + documents / bookmarks / search 三个页面）
-- `apps/qt_md_liteviewer/`：轻量查看器，可执行文件名 `mdview`（option
+- `apps/qt_md_liteviewer/`：轻量查看器，可执行文件名 `qtmdview`（option
   `QLITEMD_BUILD_QT_MD_LITEVIEWER`，顶层默认开）。只依赖 `markdown_view` 与
   Qt Widgets；单实例（`single_instance` + `instance_security`：socket 放在
   用户私有目录，两端核对同一用户）、`ThemeFollower`（Linux 先读
   xdg-desktop-portal）、`LiteViewerSettings`、`ReadingHistory`、
   `FindBar`、`OutlineDock`。多会话计划与进度见
   `docs/plan/qt_md_liteviewer-plan.md`；不要用 `configure_run_script`，
-  Windows 启动脚本是自带的 `run_mdview.bat.in`
+  Windows 启动脚本是自带的 `run_qtmdview.bat.in`
 - `examples/qt_widget_minimal/`：`add_subdirectory` 消费示例与 CI 冒烟
 - `examples/minimal/`：面向已安装 SDK 的零 Qt 控制台示例
 - `examples/avalonia_mdhtml/`：C ABI 的 .NET 10/Avalonia 验证程序
 - `tests/mdhtml/`：核心无头 GoogleTest 测试
 - `tests/markdown_view/`：Qt 控件无头 GoogleTest 测试
 - `tests/qt_md_viewer/`：应用层模块与文档面板的无头测试
-- `tests/qt_md_liteviewer/`：`mdview` 的无头测试（`test_liteviewer_logic` /
+- `tests/qt_md_liteviewer/`：`qtmdview` 的无头测试（`test_liteviewer_logic` /
   `_instance` / `_app`；app 测试的 main 隔离 QSettings 与 DBus 会话总线）
 - `scripts/package_qt_source.py`：生成 `qlitemd-<version>-qt-src.zip`
 - `cmake/`：`qlitemdConfig.cmake.in` 与测试辅助
@@ -374,13 +374,13 @@ clang-format --dry-run --Werror <file>
   `examples/qt_widget_minimal` 重新构建、跑 `--smoke` 验证。
 - 发布构建：`resvg + ratex + QuickJS`，Mermaid 同时带 merman 与
   mermaid.js（运行时可切，默认 auto）。
-- mdview is released on its own by `.github/workflows/mdview-release.yml`:
-  push a tag `mdview-vX.Y.Z` (must equal the CMake version; `v*` tags are
-  the library release). It builds only mdview, as `Release` with no debug
+- qtmdview is released on its own by `.github/workflows/qtmdview-release.yml`:
+  push a tag `qtmdview-vX.Y.Z` (must equal the CMake version; `v*` tags are
+  the library release). It builds only qtmdview, as `Release` with no debug
   info (no PDB, stripped on Linux), unlike the library's `RelWithDebInfo`.
-  Outputs: `mdview-<ver>-windows-x64.zip` (portable, VC++ runtime included)
-  and `mdview-<ver>-linux-x86_64.AppImage` (built on Ubuntu 22.04 with
-  linuxdeploy; desktop entry `apps/qt_md_liteviewer/resources/mdview.desktop`).
+  Outputs: `qtmdview-<ver>-windows-x64.zip` (portable, VC++ runtime included)
+  and `qtmdview-<ver>-linux-x86_64.AppImage` (built on Ubuntu 22.04 with
+  linuxdeploy; desktop entry `apps/qt_md_liteviewer/resources/qtmdview.desktop`).
   Run it by hand (workflow_dispatch) to get the packages without releasing.
 
 ## 变更流程

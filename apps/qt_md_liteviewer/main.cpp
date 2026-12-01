@@ -75,7 +75,7 @@ int main(int argc, char* argv[]) {
   const QString activation_token = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
   QApplication app(argc, argv);
   QCoreApplication::setOrganizationName(QStringLiteral("qlitemd"));
-  QCoreApplication::setApplicationName(QStringLiteral("mdview"));
+  QCoreApplication::setApplicationName(QStringLiteral("qtmdview"));
   QApplication::setWindowIcon(AppIcon());
 
   QCommandLineParser parser;
@@ -103,14 +103,14 @@ int main(int argc, char* argv[]) {
       QCoreApplication::translate(
           "main",
           "Run a separate process instead of handing the files to the "
-          "running mdview. Implied by --smoke and --screenshot."));
+          "running qtmdview. Implied by --smoke and --screenshot."));
   parser.addOption(new_instance_option);
   QCommandLineOption theme_option(
       QStringLiteral("theme"),
       QCoreApplication::translate(
           "main",
           "Theme for this run: auto, light or dark. Not saved; ignored when "
-          "the files go to a running mdview."),
+          "the files go to a running qtmdview."),
       QStringLiteral("mode"));
   parser.addOption(theme_option);
   parser.process(app);
@@ -118,7 +118,7 @@ int main(int argc, char* argv[]) {
   ThemeMode theme_mode = ThemeMode::kAuto;
   const bool theme_set = parser.isSet(theme_option);
   if (theme_set && !ParseThemeMode(parser.value(theme_option), &theme_mode)) {
-    qCritical("mdview: --theme takes auto, light or dark");
+    qCritical("qtmdview: --theme takes auto, light or dark");
     return kExitUsage;
   }
 
@@ -126,7 +126,7 @@ int main(int argc, char* argv[]) {
   const QString screenshot_path = parser.value(screenshot_option);
   if (parser.isSet(smoke_option) || !screenshot_path.isEmpty()) {
     if (files.isEmpty()) {
-      qCritical("mdview: --smoke and --screenshot need a file argument");
+      qCritical("qtmdview: --smoke and --screenshot need a file argument");
       return kExitUsage;
     }
     return RunCheck(app, files.first(), screenshot_path, theme_mode);

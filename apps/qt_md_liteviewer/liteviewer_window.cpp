@@ -498,7 +498,7 @@ void LiteViewerWindow::initGoMenu() {
 void LiteViewerWindow::initHelpMenu() {
   QMenu* help_menu = menuBar()->addMenu(tr("&Help"));
   help_menu->setObjectName(QStringLiteral("liteviewer_help_menu"));
-  QAction* about = help_menu->addAction(tr("&About mdview"));
+  QAction* about = help_menu->addAction(tr("&About qtmdview"));
   about->setObjectName(QStringLiteral("liteviewer_about_action"));
   connect(about, &QAction::triggered, this, &LiteViewerWindow::ShowAbout);
   QAction* about_qt = help_menu->addAction(tr("About &Qt"));
@@ -567,14 +567,14 @@ void LiteViewerWindow::UpdateIcons() {
 void LiteViewerWindow::ShowAbout() {
   QMessageBox box(this);
   box.setObjectName(QStringLiteral("liteviewer_about_box"));
-  box.setWindowTitle(tr("About mdview"));
+  box.setWindowTitle(tr("About qtmdview"));
   box.setIconPixmap(AppIcon().pixmap(64, 64));
   box.setTextFormat(Qt::RichText);
   box.setText(
-      tr("<h3>mdview %1</h3>"
+      tr("<h3>qtmdview %1</h3>"
          "<p>A lightweight Markdown viewer built on qlitemd.</p>"
          "<p>Qt %2 (built with %3)</p>"
-         "<p>mdview and qlitemd are released under the MIT license. "
+         "<p>qtmdview and qlitemd are released under the MIT license. "
          "Third-party components (md4c, litehtml, QuickJS, highlight.js, "
          "MathJax, Mermaid and others) keep their own licenses; see the "
          "NOTICE file that ships with qlitemd.</p>")
@@ -785,10 +785,10 @@ void LiteViewerWindow::ShowPlaceholderText(const QString& text) {
 void LiteViewerWindow::UpdateTitle() {
   const QString file = view_->current_file();
   if (file.isEmpty()) {
-    setWindowTitle(QStringLiteral("mdview"));
+    setWindowTitle(QStringLiteral("qtmdview"));
     return;
   }
-  setWindowTitle(tr("%1 - mdview").arg(QFileInfo(file).fileName()));
+  setWindowTitle(tr("%1 - qtmdview").arg(QFileInfo(file).fileName()));
 }
 
 void LiteViewerWindow::UpdateZoomLabel() {

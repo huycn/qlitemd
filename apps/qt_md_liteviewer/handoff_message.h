@@ -5,7 +5,7 @@
 #include <QString>
 #include <QStringList>
 
-// What a second mdview launch hands to the running instance.
+// What a second qtmdview launch hands to the running instance.
 struct HandoffMessage {
   // Working directory of the launching process; relative paths resolve here.
   QString cwd;

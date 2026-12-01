@@ -163,7 +163,7 @@ TEST(LiteViewerApp, NoPathsOpensOneWelcomeWindow) {
   ASSERT_EQ(opened.size(), 1);
   EXPECT_EQ(liteviewer.windows(), opened);
   EXPECT_FALSE(opened.first()->view()->has_document());
-  EXPECT_EQ(opened.first()->windowTitle(), QStringLiteral("mdview"));
+  EXPECT_EQ(opened.first()->windowTitle(), QStringLiteral("qtmdview"));
 }
 
 TEST(LiteViewerApp, OneWindowPerPathInOrder) {
@@ -189,7 +189,7 @@ TEST(LiteViewerApp, TitleFollowsRenderedFile) {
   LiteViewerWindow* window = liteviewer.NewWindow();
   ASSERT_TRUE(OpenAndWait(window, path));
   EXPECT_TRUE(window->view()->has_document());
-  EXPECT_EQ(window->windowTitle(), QStringLiteral("notes.md - mdview"));
+  EXPECT_EQ(window->windowTitle(), QStringLiteral("notes.md - qtmdview"));
 }
 
 TEST(LiteViewerApp, MissingFileKeepsDefaultTitle) {
@@ -199,7 +199,7 @@ TEST(LiteViewerApp, MissingFileKeepsDefaultTitle) {
   LiteViewerWindow* window = liteviewer.NewWindow();
   EXPECT_FALSE(window->OpenFile(dir.filePath(QStringLiteral("missing.md"))));
   EXPECT_FALSE(window->view()->has_document());
-  EXPECT_EQ(window->windowTitle(), QStringLiteral("mdview"));
+  EXPECT_EQ(window->windowTitle(), QStringLiteral("qtmdview"));
   EXPECT_TRUE(StatusText(window).contains(QStringLiteral("missing.md")));
 }
 
@@ -286,7 +286,7 @@ TEST(LiteViewerWindow, FailedOpenKeepsPreviousDocument) {
   EXPECT_FALSE(window->OpenFile(dir.filePath(QStringLiteral("gone.md"))));
   EXPECT_TRUE(window->view()->has_document());
   EXPECT_EQ(window->view()->current_file(), path);
-  EXPECT_EQ(window->windowTitle(), QStringLiteral("a.md - mdview"));
+  EXPECT_EQ(window->windowTitle(), QStringLiteral("a.md - qtmdview"));
   EXPECT_TRUE(StatusText(window).contains(QStringLiteral("gone.md")));
 }
 
@@ -851,7 +851,7 @@ TEST(Settings, FontsDialogOkIsSavedAndRestoreDefaultsClears) {
   EXPECT_EQ(window->view()->document_fonts().code_size_px, 16);
   WithFontsDialog(window, [](FontsDialog* dialog) {
     EXPECT_EQ(dialog->code_size_box()->value(), 16);
-    // An unset text size shows mdview's default, not the library's.
+    // An unset text size shows qtmdview's default, not the library's.
     EXPECT_EQ(dialog->text_size_box()->value(), kLiteViewerTextSizePx);
     dialog->ResetToDefaults();
     EXPECT_EQ(dialog->code_size_box()->value(), kMarkdownDefaultCodeSizePx);
@@ -1153,7 +1153,7 @@ TEST(Polish, HelpMenuHasAbout) {
       nullptr);
 }
 
-// mdview's default text size is smaller than the library's, so the same
+// qtmdview's default text size is smaller than the library's, so the same
 // document lays out shorter than in a bare MarkdownView.
 TEST(Polish, BodyTextIsSmallerThanTheLibraryDefault) {
   QTemporaryDir dir;

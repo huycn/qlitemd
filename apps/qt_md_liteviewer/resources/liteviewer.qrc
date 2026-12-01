@@ -1,6 +1,6 @@
 <RCC>
     <qresource prefix="/liteviewer">
-        <file>icons/mdview.svg</file>
+        <file>icons/qtmdview.svg</file>
         <file>icons/open.svg</file>
         <file>icons/back.svg</file>
         <file>icons/forward.svg</file>

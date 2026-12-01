@@ -39,7 +39,7 @@ add_unit_test(
 )
 
 # Single-instance hand-off over a real QLocalServer, with a unique name per
-# test so it never meets a running mdview.
+# test so it never meets a running qtmdview.
 add_unit_test(
     NAME test_liteviewer_instance
     SOURCES instance_security_test.cpp

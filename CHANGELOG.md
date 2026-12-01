@@ -8,7 +8,7 @@ Release for details.
 
 ### Added
 
-- `mdview` (`apps/qt_md_liteviewer`, option `QLITEMD_BUILD_QT_MD_LITEVIEWER`,
+- `qtmdview` (`apps/qt_md_liteviewer`, option `QLITEMD_BUILD_QT_MD_LITEVIEWER`,
   on at top level): a lightweight viewer built only on `markdown_view` and
   Qt Widgets, for Linux and Windows, Qt 5.12+ and Qt 6. One process per user
   owns every window; later launches hand their files over a user-private
@@ -31,7 +31,7 @@ Release for details.
   stylesheet. The text size also sizes formulas (keeping their 16:15 ratio
   to text) and diagram labels, and diagram labels use the text family;
   flowchart wrap widths scale with the size so labels wrap at the same
-  words. `mdview` has View > Fonts, a dialog that previews every edit in
+  words. `qtmdview` has View > Fonts, a dialog that previews every edit in
   all windows, restores on Cancel and saves only fields that differ from
   the default.
 
@@ -84,7 +84,7 @@ Release for details.
 - Linux binaries no longer record the absolute source-tree path of the
   prebuilt resvg, merman and RaTeX libraries (they have no SONAME). The
   imported targets, and the installed package config, now use
-  `IMPORTED_NO_SONAME`; `qlitemd_mdhtml_c` and `mdview` get an
+  `IMPORTED_NO_SONAME`; `qlitemd_mdhtml_c` and `qtmdview` get an
   `$ORIGIN`-relative install RPATH, so installed and relocated binaries
   find the libraries next to them.
 

@@ -43,7 +43,7 @@ set(ALL_SRCS
 
 if(WIN32)
     list(APPEND ALL_SRCS win_pipe_security.cpp win_pipe_security.h
-        resources/mdview.rc)
+        resources/qtmdview.rc)
 endif()
 # The desktop's dark/light preference from xdg-desktop-portal (Linux).
 if(QLITEMD_LITEVIEWER_PORTAL)
@@ -72,7 +72,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
-    OUTPUT_NAME mdview
+    OUTPUT_NAME qtmdview
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
 
@@ -93,7 +93,7 @@ if(TARGET qlitemd_runtime_dlls)
     add_dependencies(${TARGET_NAME} qlitemd_runtime_dlls)
 endif()
 
-# Installed layout: bin/mdview, with the native backends (.so) in lib/ on
+# Installed layout: bin/qtmdview, with the native backends (.so) in lib/ on
 # Linux. The build tree keeps them next to the executable ($ORIGIN).
 if(NOT WIN32)
     set_target_properties(${TARGET_NAME} PROPERTIES
@@ -112,7 +112,7 @@ if(QLITEMD_INSTALL)
             HINTS "${_liteviewer_qt_prefix}/bin")
         if(QLITEMD_LITEVIEWER_WINDEPLOYQT)
             install(CODE
-                "execute_process(COMMAND \"${QLITEMD_LITEVIEWER_WINDEPLOYQT}\" --dir \"\${CMAKE_INSTALL_PREFIX}/bin\" \"\${CMAKE_INSTALL_PREFIX}/bin/mdview.exe\")"
+                "execute_process(COMMAND \"${QLITEMD_LITEVIEWER_WINDEPLOYQT}\" --dir \"\${CMAKE_INSTALL_PREFIX}/bin\" \"\${CMAKE_INSTALL_PREFIX}/bin/qtmdview.exe\")"
                 COMPONENT Runtime)
         endif()
     endif()
@@ -120,15 +120,15 @@ endif()
 
 # Windows development launcher (Qt DLLs on PATH). The shared
 # configure_run_script() template does not fit: it launches ./${TARGET_NAME}
-# rather than the mdview OUTPUT_NAME and cds into bin/, which breaks relative
+# rather than the qtmdview OUTPUT_NAME and cds into bin/, which breaks relative
 # file arguments. Linux resolves Qt through RPATH, so it needs none.
 if(WIN32 AND QLITEMD_IS_TOP_LEVEL)
     get_filename_component(_liteviewer_qt_prefix
         "${Qt${QT_VERSION_MAJOR}_DIR}/../../.." ABSOLUTE)
     file(TO_NATIVE_PATH "${_liteviewer_qt_prefix}/bin" QT_BIN_DIR)
     file(TO_NATIVE_PATH "${_liteviewer_qt_prefix}/plugins" QT_PLUGINS_DIR)
-    configure_file(run_mdview.bat.in
-        "${PROJECT_BINARY_DIR}/bin/run_mdview.bat" @ONLY NEWLINE_STYLE CRLF)
+    configure_file(run_qtmdview.bat.in
+        "${PROJECT_BINARY_DIR}/bin/run_qtmdview.bat" @ONLY NEWLINE_STYLE CRLF)
     unset(QT_BIN_DIR)
     unset(QT_PLUGINS_DIR)
 endif()

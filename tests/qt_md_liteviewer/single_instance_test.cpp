@@ -27,11 +27,11 @@ namespace {
 
 constexpr int kWaitMs = 10000;
 
-// A fresh endpoint per test, so runs never meet a user's mdview or each
+// A fresh endpoint per test, so runs never meet a user's qtmdview or each
 // other. On Unix the socket sits in |dir| (QTemporaryDir is 0700, like the
 // real runtime directory).
 InstanceEndpoint UniqueEndpoint(const QTemporaryDir& dir) {
-  const QString name = QStringLiteral("mdview-test-") +
+  const QString name = QStringLiteral("qtmdview-test-") +
                        QUuid::createUuid().toString(QUuid::Id128).left(12);
   InstanceEndpoint endpoint;
 #ifdef Q_OS_WIN

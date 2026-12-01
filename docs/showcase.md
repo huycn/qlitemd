@@ -60,7 +60,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant V as mdview
+    participant V as qtmdview
     participant P as Pipeline
     U->>V: Open README.md
     V->>P: Render(source)
@@ -104,7 +104,7 @@ stateDiagram-v2
 
 ```mermaid
 gantt
-    title mdview phases
+    title qtmdview phases
     dateFormat YYYY-MM-DD
     section Core
     Skeleton        :done,    p1, 2026-09-01, 7d

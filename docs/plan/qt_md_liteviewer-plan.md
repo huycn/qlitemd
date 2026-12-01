@@ -6,7 +6,7 @@ Status: Phases 1-8 done. Open: first CI run and Windows build, the release decis
 
 A small but complete Markdown viewer that runs on Linux and Windows:
 
-- folder `apps/qt_md_liteviewer/`, CMake target `qt_md_liteviewer`, executable `mdview`
+- folder `apps/qt_md_liteviewer/`, CMake target `qt_md_liteviewer`, executable `qtmdview`
 - uses only `qlitemd::markdown_view` and Qt Widgets: no FluentUI, no QWindowKit
 - a first-class target next to `qt_md_viewer`: built by default at top level, tested in
   CI on Linux and Windows, installable
@@ -85,13 +85,13 @@ when `QLITEMD_BUILD_QT_WIDGET=OFF`.
 Each phase should fit in one session and leave the build green. Finish a phase with:
 - a build on Linux Qt 6,
 - `ctest -L MARKDOWN`,
-- a manual run of `mdview`,
+- a manual run of `qtmdview`,
 - a line in **Progress**.
 
 ### Phase 1: Skeleton and build wiring
 - [x] Add the `QLITEMD_BUILD_QT_MD_LITEVIEWER` option and `add_subdirectory` in the
       top-level CMake.
-- [x] Add `apps/qt_md_liteviewer/CMakeLists.txt` with `OUTPUT_NAME mdview`, output to
+- [x] Add `apps/qt_md_liteviewer/CMakeLists.txt` with `OUTPUT_NAME qtmdview`, output to
       `${PROJECT_BINARY_DIR}/bin`, MSVC `/utf-8 /W4`, and a dependency on
       `qlitemd_runtime_dlls`. Use `observatory`'s CMake as the template.
 - [x] Add `main.cpp`, `LiteViewerApp` and `LiteViewerWindow` (a QMainWindow holding a
@@ -102,7 +102,7 @@ Each phase should fit in one session and leave the build green. Finish a phase w
       `qt_widget_minimal`, for CI.
 - [x] The window title shows the file name.
 - [x] Add a `tests/qt_md_liteviewer/` scaffold with one trivial test, so the wiring exists.
-- Done when `mdview README.md` renders on Linux Qt 6, `mdview --smoke README.md` exits 0
+- Done when `qtmdview README.md` renders on Linux Qt 6, `qtmdview --smoke README.md` exits 0
   under `QT_QPA_PLATFORM=offscreen`, and Qt 5 configure and build still work.
 
 ### Phase 2: Opening files
@@ -127,7 +127,7 @@ Each phase should fit in one session and leave the build green. Finish a phase w
       (peak and steady memory for the same 3 documents). Record the numbers in
       **Progress**. This is the baseline for the expected saving.
 - [x] `SingleInstance`:
-  - The server name is per user (for example `mdview-<user name hash>`).
+  - The server name is per user (for example `qtmdview-<user name hash>`).
   - The client connects; on success it sends a message with its working directory, the
     absolute file paths and the activation token, waits for an acknowledgement, and the
     process exits 0.
@@ -151,8 +151,8 @@ Each phase should fit in one session and leave the build green. Finish a phase w
 - [x] Tests:
   - Message encode/decode round-trip, including rejecting bad or short messages.
   - Server/client hand-off in one test process with a unique server name.
-- Done when, with a running `mdview`, `mdview a.md b.md` opens two new windows in the
-  same process (check with `pgrep mdview`), and a crash followed by a relaunch still
+- Done when, with a running `qtmdview`, `qtmdview a.md b.md` opens two new windows in the
+  same process (check with `pgrep qtmdview`), and a crash followed by a relaunch still
   works.
 
 ### Phase 4: Themes
@@ -210,18 +210,18 @@ Each phase should fit in one session and leave the build green. Finish a phase w
 - [ ] (Optional) zh_CN translation through the same lrelease pattern as observatory.
 
 ### Phase 8: Integration and docs
-- [x] Install rules: the `Runtime` component installs `mdview`; on Windows, run
+- [x] Install rules: the `Runtime` component installs `qtmdview`; on Windows, run
       `windeployqt` as `qt_md_viewer` does.
 - [x] CI (`.github/workflows/build.yml`):
-  - Linux job builds liteviewer and runs `mdview --smoke` offscreen.
+  - Linux job builds liteviewer and runs `qtmdview --smoke` offscreen.
   - Windows jobs do the same.
 - [x] Docs:
   - README and README.zh-CN: a new "Apps" entry, build/run instructions and the Linux
     theme note.
   - CLAUDE.md: code structure and the option.
   - CHANGELOG entry.
-- [ ] Ship `mdview`. Decided: its own GitHub release, not the `qt_md_viewer`
-      installer. `.github/workflows/mdview-release.yml` (tag `mdview-vX.Y.Z`, or
+- [ ] Ship `qtmdview`. Decided: its own GitHub release, not the `qt_md_viewer`
+      installer. `.github/workflows/qtmdview-release.yml` (tag `qtmdview-vX.Y.Z`, or
       by hand for artifacts only) builds a portable Windows x64 zip and a Linux
       x86_64 AppImage, Release with no debug info. Check this off after the
       first run succeeds; the AppImage step (linuxdeploy) has not run yet.
@@ -229,12 +229,12 @@ Each phase should fit in one session and leave the build green. Finish a phase w
 ## Decisions
 
 - Window model: **single instance, one window per launched file**.
-  - The first `mdview` becomes the main instance and owns every window. All windows share
+  - The first `qtmdview` becomes the main instance and owns every window. All windows share
     one process, so the render service, the QuickJS runtimes and the caches are loaded
     once.
-  - Launching `mdview <files>` again hands the paths to the main instance, which opens
+  - Launching `qtmdview <files>` again hands the paths to the main instance, which opens
     one new window per file, and the second process exits.
-  - `mdview` with no file opens one empty window.
+  - `qtmdview` with no file opens one empty window.
   - Opening a file from inside a window (File > Open, Recent Files, drag-and-drop, a
     relative `.md` link) replaces that window's document.
   - File > New Window (Ctrl+N) opens an empty window in the same process.
@@ -248,7 +248,7 @@ Each phase should fit in one session and leave the build green. Finish a phase w
 
 Add one line per session: date, phase, what was done, anything left half-done.
 
-- 2026-11-29: plan written. Name agreed: `qt_md_liteviewer` / `mdview`. No code yet.
+- 2026-11-29: plan written. Name agreed: `qt_md_liteviewer` / `qtmdview`. No code yet.
 - 2026-11-29: decided the window model (one window per launch; in-app opens reuse the
   window). File associations come later.
 - 2026-11-29: replaced that with a single instance with one window per launched file (new
@@ -257,7 +257,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
   - Added the `QLITEMD_BUILD_QT_MD_LITEVIEWER` option (on at top level; off with
     CORE_ONLY or no widget), `apps/qt_md_liteviewer` (`main.cpp`, `LiteViewerApp`,
     `LiteViewerWindow`) and `tests/qt_md_liteviewer` (5 tests).
-  - Linux Qt 6: `ctest -L MARKDOWN` 55/55 passed; `mdview --smoke` and `--screenshot`
+  - Linux Qt 6: `ctest -L MARKDOWN` 55/55 passed; `qtmdview --smoke` and `--screenshot`
     work.
   - Linux Qt 5: builds; the test and smoke run pass.
   - There is no run script, because `configure_run_script` launches `./<target>` and
@@ -265,7 +265,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
     Windows.
   - Not done: an interactive windowed run (the user checks), and a Windows build.
 - 2026-11-29: renamed liteview -> liteviewer everywhere (folders, files, classes, CMake option
-  `QLITEMD_BUILD_QT_MD_LITEVIEWER`, objectNames). The executable stays `mdview`.
+  `QLITEMD_BUILD_QT_MD_LITEVIEWER`, objectNames). The executable stays `qtmdview`.
 - 2026-11-29: Phase 2 done.
   - Added the File menu: Open (Ctrl+O, multi-select), Open Recent (with Clear), Reload
     (F5, keeps the scroll position) and Quit (Ctrl+Q).
@@ -305,7 +305,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
   - New modules:
     - `handoff_message`: pure encode/decode of the length-prefixed JSON frame
       (1 MB cap, one frame per connection, trailing bytes rejected), path resolution
-      against the sender's cwd, and the per-user server name (`mdview-` + 16 hex
+      against the sender's cwd, and the per-user server name (`qtmdview-` + 16 hex
       chars of SHA-256 of the home directory).
     - `single_instance`: `Start()` returns Primary, Forwarded or Standalone.
       - It tries to forward first. If that fails, it takes a `QLockFile` next to the
@@ -343,8 +343,8 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - Linux Qt 6: `ctest -L MARKDOWN` 57/57; instance and app tests passed 10 runs
       in a row.
     - Linux Qt 5: builds, and the 3 liteviewer tests pass.
-  - End-to-end (offscreen, isolated HOME): a running `mdview a.md`, then
-    `mdview b.md c.md` forwards and exits 0 in about 20 ms, with one process
+  - End-to-end (offscreen, isolated HOME): a running `qtmdview a.md`, then
+    `qtmdview b.md c.md` forwards and exits 0 in about 20 ms, with one process
     left. After `kill -9`, the stale socket and lock remain, and the next launch
     takes over. `--new-instance` gives a second process.
   - Gotcha: Qt 5 cannot assign a brace list to `QStringList` (ambiguous
@@ -365,9 +365,9 @@ Add one line per session: date, phase, what was done, anything left half-done.
   - New `instance_security` module:
     - `InstanceEndpoint {server_name, lock_path}`.
     - Unix: both files live in `$XDG_RUNTIME_DIR` when it is private. Otherwise they
-      go in `<temp>/mdview-<uid>`, created 0700. The directory is checked with
+      go in `<temp>/qtmdview-<uid>`, created 0700. The directory is checked with
       `lstat` (no symlinks, owned by us, no group or other bits); if the check
-      fails, mdview runs alone. The socket path is capped at 100 bytes.
+      fails, qtmdview runs alone. The socket path is capped at 100 bytes.
     - Windows: the pipe name carries the session ID (`-s<id>`), and the lock lives
       in the per-user `%TEMP%`.
     - `PeerIsCurrentUser`:
@@ -397,10 +397,10 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - `win_pipe_security.cpp` compiles with MinGW (`-Wall -Wextra -Wpedantic`) in
       an Arch container.
     - End-to-end: the socket and lock live in `/run/user/1000`; with
-      `XDG_RUNTIME_DIR` unset, in `$TMPDIR/mdview-1000` (0700); with that
-      directory squatted at 0777, mdview runs alone.
+      `XDG_RUNTIME_DIR` unset, in `$TMPDIR/qtmdview-1000` (0700); with that
+      directory squatted at 0777, qtmdview runs alone.
   - Gotcha: Unix socket paths cap at about 104-108 bytes, and a deep `TMPDIR` (like
-    the Claude scratchpad) exceeds it. mdview then runs alone and says so.
+    the Claude scratchpad) exceeds it. qtmdview then runs alone and says so.
   - Not done: a real Windows build and run (the Qt side of `ConnectToInstance`, the
     pipe DACL and the peer check against a second account).
 - 2026-11-29: Phase 4 done.
@@ -425,7 +425,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - It is saved in QSettings `theme_mode` (an unknown value means Auto). Phase 6
       folds this into `LiteViewerSettings`.
     - `--theme auto|light|dark` lasts one run and is not saved. It is ignored when
-      the files are handed to a running mdview, and it also applies to `--smoke`
+      the files are handed to a running qtmdview, and it also applies to `--smoke`
       and `--screenshot`. A bad value exits 64.
   - Forced Light or Dark calls `QStyleHints::setColorScheme` on Qt 6.8+, so the
     window chrome can follow where the platform supports it. The app resets it to
@@ -566,14 +566,14 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - `svg_icons` replaces it with the palette's ButtonText (Active and Disabled)
       and renders through `QSvgRenderer`, so no SVG icon-engine plugin is needed.
       The icons are re-tinted on `PaletteChange`.
-    - App icon: `icons/mdview.svg` (a page on a blue rounded square). It is set
-      through `QApplication::setWindowIcon(AppIcon())`, plus `resources/mdview.ico`
-      (7 sizes, rendered with QtSvg and packed with PIL) and `mdview.rc` for the
+    - App icon: `icons/qtmdview.svg` (a page on a blue rounded square). It is set
+      through `QApplication::setWindowIcon(AppIcon())`, plus `resources/qtmdview.ico`
+      (7 sizes, rendered with QtSvg and packed with PIL) and `qtmdview.rc` for the
       Windows executable.
   - Toolbar (`liteviewer_tool_bar`, not movable): Open | Back Forward | Zoom out,
     Zoom in | Find, Outline. View > Toolbar toggles it, and its visibility is part
     of the saved window state.
-  - Help > About mdview: version from `QLITEMD_VERSION` (`PROJECT_VERSION`), the Qt
+  - Help > About qtmdview: version from `QLITEMD_VERSION` (`PROJECT_VERSION`), the Qt
     runtime and build versions, MIT plus a third-party pointer to NOTICE. Also
     About Qt.
   - Menus: File, Edit, View, Go, Help.
@@ -602,46 +602,46 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - The zh_CN translation.
 - 2026-11-29: Phase 8 done (committing and the first CI run are up to the user).
   - Install:
-    - The `Runtime` component installs `bin/mdview`; Windows runs `windeployqt`
-      on `mdview.exe`, like `qt_md_viewer`.
+    - The `Runtime` component installs `bin/qtmdview`; Windows runs `windeployqt`
+      on `qtmdview.exe`, like `qt_md_viewer`.
     - Linux sets `INSTALL_RPATH "$ORIGIN/../lib;$ORIGIN"`.
-    - Windows development launcher: our own `run_mdview.bat.in` (CRLF) sets PATH
-      and QT_PLUGIN_PATH, does not cd, and runs `%~dp0mdview.exe`. The shared
+    - Windows development launcher: our own `run_qtmdview.bat.in` (CRLF) sets PATH
+      and QT_PLUGIN_PATH, does not cd, and runs `%~dp0qtmdview.exe`. The shared
       `configure_run_script` stays unused because it launches `./<target>` and cds
       into bin/.
   - Pre-existing bug found and fixed:
     - The prebuilt resvg, merman and ratex `.so` files have no SONAME, so every
-      Linux binary linking them (mdview, the tests, `libqlitemd_mdhtml_c.so`, SDK
+      Linux binary linking them (qtmdview, the tests, `libqlitemd_mdhtml_c.so`, SDK
       consumers) recorded their absolute source-tree path in DT_NEEDED.
     - Fix: `IMPORTED_NO_SONAME TRUE` on the top-level imported targets (non-Windows)
       and in `qlitemdConfig.cmake.in` (the Linux branch now creates
       `qlitemd::ratex` and `qlitemd::merman` imported targets), plus
       `INSTALL_RPATH "$ORIGIN"` for `qlitemd_mdhtml_c`.
     - Verified: no absolute NEEDED in the build or the install (Qt 6 and Qt 5). The
-      installed `mdview --smoke` exits 0 with the libraries resolved from
+      installed `qtmdview --smoke` exits 0 with the libraries resolved from
       `stage/lib`. An `examples/minimal` consumer built against the stage records
       `libratex_ffi.so`/`libmerman_ffi.so` and runs.
   - CI (`build.yml`):
-    - Windows (both matrix rows): "Smoke mdview" from build/bin (offscreen), and
-      "Smoke installed mdview" from stage/bin after copying `qoffscreen.dll`,
+    - Windows (both matrix rows): "Smoke qtmdview" from build/bin (offscreen), and
+      "Smoke installed qtmdview" from stage/bin after copying `qoffscreen.dll`,
       which `windeployqt` does not deploy.
-    - Linux: "Smoke mdview", and "Smoke installed mdview", which also fails if
+    - Linux: "Smoke qtmdview", and "Smoke installed qtmdview", which also fails if
       `readelf` shows an absolute NEEDED path.
     - Existing steps already cover the tests (`-L MARKDOWN`) and clang-format
       (apps/tests).
     - The YAML parses; nothing has been pushed yet, so the CI run itself is
       unverified.
   - Docs:
-    - README and README.zh-CN: a nav link, `run_mdview.bat`, the
+    - README and README.zh-CN: a nav link, `run_qtmdview.bat`, the
       `QLITEMD_BUILD_QT_MD_LITEVIEWER` option, the corrected `QLITEMD_QT_MAJOR`
       default (it still said Qt 5), install notes, a new "Lightweight viewer
-      (mdview)" section (CLI, single instance, features, the Linux theme and
+      (qtmdview)" section (CLI, single instance, features, the Linux theme and
       portal note, the settings location), layout entries, and known limitations.
     - CLAUDE.md: code structure for the app and tests, and a pitfall entry for
       NO_SONAME and the install RPATH.
-    - CHANGELOG Unreleased: Added mdview; Changed focus proxy and English widget
+    - CHANGELOG Unreleased: Added qtmdview; Changed focus proxy and English widget
       messages; Fixed SONAME and RPATH.
-  - Not done (separate decisions): shipping mdview in the release or installer,
+  - Not done (separate decisions): shipping qtmdview in the release or installer,
     `.md` file associations (`.desktop` MIME entry, Windows registry), the zh_CN
     translation, and the mouse back/forward buttons.
 - 2026-11-29: body text 14px instead of the library's 15px. It comes from
@@ -656,3 +656,9 @@ Add one line per session: date, phase, what was done, anything left half-done.
   through `MarkdownView::SetDocumentFonts`, so formulas and diagram labels
   follow it too. Tests: settings round trip and default removal, dialog
   preview/cancel/OK/Restore Defaults.
+- 2026-11-30: executable renamed from `mdview` to `qtmdview`, everywhere the
+  name appears: window titles, About, the settings file
+  (`~/.config/qlitemd/qtmdview.conf`), the instance socket (`qtmdview-...`),
+  icon/desktop/rc resources, `run_qtmdview.bat`, and the release workflow
+  (`qtmdview-release.yml`, tags `qtmdview-vX.Y.Z`). Settings saved under the
+  old name are not migrated.
