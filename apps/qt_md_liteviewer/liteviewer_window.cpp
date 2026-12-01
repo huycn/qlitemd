@@ -7,22 +7,35 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QMimeData>
+#include <QPalette>
+#include <QPrintDialog>
+#include <QPrinter>
 #include <QStatusBar>
+#include <QToolBar>
 #include <QVBoxLayout>
 
 #include "document_files.h"
 #include "find_bar.h"
+#include "fonts_dialog.h"
 #include "link_target.h"
 #include "markdown_view.h"
 #include "outline_dock.h"
 #include "recent_files.h"
+#include "svg_icons.h"
+
+// Set by CMake from project(VERSION); the fallback keeps odd builds compiling.
+#ifndef QLITEMD_VERSION
+#define QLITEMD_VERSION "dev"
+#endif
 
 namespace {
 
@@ -78,6 +91,9 @@ void LiteViewerWindow::initUi() {
   addDockWidget(Qt::LeftDockWidgetArea, outline_dock_);
   outline_dock_->hide();
 
+  // Keys (scrolling, Ctrl+C) go to the page from the start.
+  view_->setFocus(Qt::OtherFocusReason);
+
   statusBar()->setObjectName(QStringLiteral("liteviewer_status_bar"));
   zoom_label_ = new QLabel(this);
   zoom_label_->setObjectName(QStringLiteral("liteviewer_zoom_label"));
@@ -98,10 +114,10 @@ void LiteViewerWindow::initMenus() {
   connect(new_window_action, &QAction::triggered, this,
           &LiteViewerWindow::newWindowRequested);
 
-  QAction* open_action = file_menu->addAction(tr("&Open..."));
-  open_action->setObjectName(QStringLiteral("liteviewer_open_action"));
-  open_action->setShortcut(QKeySequence::Open);
-  connect(open_action, &QAction::triggered, this,
+  open_action_ = file_menu->addAction(tr("&Open..."));
+  open_action_->setObjectName(QStringLiteral("liteviewer_open_action"));
+  open_action_->setShortcut(QKeySequence::Open);
+  connect(open_action_, &QAction::triggered, this,
           &LiteViewerWindow::ShowOpenDialog);
 
   recent_menu_ = file_menu->addMenu(tr("Open &Recent"));
@@ -114,6 +130,26 @@ void LiteViewerWindow::initMenus() {
   reload_action_->setObjectName(QStringLiteral("liteviewer_reload_action"));
   reload_action_->setShortcut(QKeySequence(QStringLiteral("F5")));
   connect(reload_action_, &QAction::triggered, this, &LiteViewerWindow::Reload);
+
+  file_menu->addSeparator();
+  print_action_ = file_menu->addAction(tr("&Print..."));
+  print_action_->setObjectName(QStringLiteral("liteviewer_print_action"));
+  print_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
+  connect(print_action_, &QAction::triggered, this,
+          &LiteViewerWindow::ShowPrintDialog);
+  export_action_ = file_menu->addAction(tr("&Export as HTML..."));
+  export_action_->setObjectName(QStringLiteral("liteviewer_export_action"));
+  export_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+E")));
+  connect(export_action_, &QAction::triggered, this,
+          &LiteViewerWindow::ShowExportDialog);
+
+  file_menu->addSeparator();
+  reopen_action_ = file_menu->addAction(tr("Reopen Last File at &Startup"));
+  reopen_action_->setObjectName(QStringLiteral("liteviewer_reopen_action"));
+  reopen_action_->setCheckable(true);
+  reopen_action_->setChecked(true);
+  connect(reopen_action_, &QAction::triggered, this,
+          &LiteViewerWindow::reopenLastFileToggled);
 
   file_menu->addSeparator();
   QAction* close_action = file_menu->addAction(tr("&Close Window"));
@@ -131,6 +167,9 @@ void LiteViewerWindow::initMenus() {
 
   initEditMenu();
   initViewMenu();
+  initGoMenu();
+  initHelpMenu();
+  initToolBar();
   UpdateActions();
 }
 
@@ -138,10 +177,10 @@ void LiteViewerWindow::initEditMenu() {
   QMenu* edit_menu = menuBar()->addMenu(tr("&Edit"));
   edit_menu->setObjectName(QStringLiteral("liteviewer_edit_menu"));
 
-  QAction* find_action = edit_menu->addAction(tr("&Find..."));
-  find_action->setObjectName(QStringLiteral("liteviewer_find_action"));
-  find_action->setShortcut(QKeySequence(QStringLiteral("Ctrl+F")));
-  connect(find_action, &QAction::triggered, find_bar_, &FindBar::Open);
+  find_action_ = edit_menu->addAction(tr("&Find..."));
+  find_action_->setObjectName(QStringLiteral("liteviewer_find_action"));
+  find_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+F")));
+  connect(find_action_, &QAction::triggered, find_bar_, &FindBar::Open);
 
   QAction* next_action = edit_menu->addAction(tr("Find &Next"));
   next_action->setObjectName(QStringLiteral("liteviewer_find_next_action"));
@@ -160,14 +199,16 @@ void LiteViewerWindow::initViewMenu() {
   QMenu* view_menu = menuBar()->addMenu(tr("&View"));
   view_menu->setObjectName(QStringLiteral("liteviewer_view_menu"));
 
-  QAction* zoom_in =
+  zoom_in_action_ =
       view_menu->addAction(WithShortcutHint(tr("Zoom &In"), "Ctrl+="));
-  zoom_in->setObjectName(QStringLiteral("liteviewer_zoom_in_action"));
-  connect(zoom_in, &QAction::triggered, view_, &MarkdownView::ZoomIn);
-  QAction* zoom_out =
+  zoom_in_action_->setObjectName(QStringLiteral("liteviewer_zoom_in_action"));
+  zoom_in_action_->setToolTip(tr("Zoom in (Ctrl+=)"));
+  connect(zoom_in_action_, &QAction::triggered, view_, &MarkdownView::ZoomIn);
+  zoom_out_action_ =
       view_menu->addAction(WithShortcutHint(tr("Zoom &Out"), "Ctrl+-"));
-  zoom_out->setObjectName(QStringLiteral("liteviewer_zoom_out_action"));
-  connect(zoom_out, &QAction::triggered, view_, &MarkdownView::ZoomOut);
+  zoom_out_action_->setObjectName(QStringLiteral("liteviewer_zoom_out_action"));
+  zoom_out_action_->setToolTip(tr("Zoom out (Ctrl+-)"));
+  connect(zoom_out_action_, &QAction::triggered, view_, &MarkdownView::ZoomOut);
   QAction* zoom_reset =
       view_menu->addAction(WithShortcutHint(tr("&Actual Size"), "Ctrl+0"));
   zoom_reset->setObjectName(QStringLiteral("liteviewer_zoom_reset_action"));
@@ -179,6 +220,33 @@ void LiteViewerWindow::initViewMenu() {
   outline_action->setObjectName(QStringLiteral("liteviewer_outline_action"));
   outline_action->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
   view_menu->addAction(outline_action);
+
+  view_menu->addSeparator();
+  auto add_switch = [this, view_menu](const QString& text,
+                                      const QString& object_name) {
+    QAction* action = view_menu->addAction(text);
+    action->setObjectName(object_name);
+    action->setCheckable(true);
+    connect(action, &QAction::triggered, this,
+            [this] { emit viewOptionsRequested(view_options()); });
+    return action;
+  };
+  line_numbers_action_ =
+      add_switch(tr("Code &Line Numbers"),
+                 QStringLiteral("liteviewer_line_numbers_action"));
+  formulas_action_ = add_switch(tr("Render &Formulas"),
+                                QStringLiteral("liteviewer_formulas_action"));
+  mermaid_action_ = add_switch(tr("Render &Mermaid Diagrams"),
+                               QStringLiteral("liteviewer_mermaid_action"));
+  github_admonitions_action_ =
+      add_switch(tr("&GitHub-Style Admonitions"),
+                 QStringLiteral("liteviewer_github_admonitions_action"));
+  SetViewOptions(ViewOptions());
+
+  QAction* fonts_action = view_menu->addAction(tr("F&onts..."));
+  fonts_action->setObjectName(QStringLiteral("liteviewer_fonts_action"));
+  connect(fonts_action, &QAction::triggered, this,
+          &LiteViewerWindow::ShowFontsDialog);
 
   view_menu->addSeparator();
   QMenu* theme_menu = view_menu->addMenu(tr("&Theme"));
@@ -222,6 +290,10 @@ void LiteViewerWindow::initSignals() {
   connect(view_, &MarkdownView::linkClicked, this, &LiteViewerWindow::OpenLink);
   connect(view_, &MarkdownView::zoomChanged, this,
           &LiteViewerWindow::UpdateZoomLabel);
+  connect(outline_dock_, &QDockWidget::visibilityChanged, this,
+          &LiteViewerWindow::NotifyLayoutChanged);
+  connect(outline_dock_, &OutlineDock::headingActivated, this,
+          &LiteViewerWindow::NavigateToAnchor);
 }
 
 bool LiteViewerWindow::OpenFile(const QString& path, const QString& anchor) {
@@ -241,6 +313,14 @@ bool LiteViewerWindow::OpenFile(const QString& path, const QString& anchor) {
   return view_->LoadFile(normalized);
 }
 
+bool LiteViewerWindow::OpenFileAt(const QString& path, int scroll) {
+  if (!OpenFile(path)) {
+    return false;
+  }
+  pending_scroll_ = scroll;
+  return true;
+}
+
 void LiteViewerWindow::ShowWelcome() {
   ShowPlaceholderText(
       tr("No document open.\n\nOpen a Markdown file with Ctrl+O, or drop one "
@@ -257,6 +337,70 @@ void LiteViewerWindow::SetTheme(MarkdownTheme theme) {
       !placeholder_text_.isEmpty()) {
     view_->ShowPlaceholder(placeholder_text_);
   }
+}
+
+void LiteViewerWindow::SetViewOptions(const ViewOptions& options) {
+  line_numbers_action_->setChecked(options.code_line_numbers);
+  formulas_action_->setChecked(options.formulas);
+  mermaid_action_->setChecked(options.mermaid);
+  github_admonitions_action_->setChecked(options.github_admonitions);
+  fonts_ = options.fonts;
+  // Each setter re-renders only when its value changes.
+  view_->SetCodeLineNumbers(options.code_line_numbers);
+  view_->SetFormulaRenderingEnabled(options.formulas);
+  view_->SetMermaidRenderingEnabled(options.mermaid);
+  view_->SetAdmonitionMode(options.github_admonitions
+                               ? MarkdownAdmonitionMode::kGithub
+                               : MarkdownAdmonitionMode::kMpe);
+  view_->SetDocumentFonts(LiteViewerDocumentFonts(options.fonts));
+}
+
+ViewOptions LiteViewerWindow::view_options() const {
+  ViewOptions options;
+  options.code_line_numbers = line_numbers_action_->isChecked();
+  options.formulas = formulas_action_->isChecked();
+  options.mermaid = mermaid_action_->isChecked();
+  options.github_admonitions = github_admonitions_action_->isChecked();
+  options.fonts = fonts_;
+  return options;
+}
+
+void LiteViewerWindow::ShowFontsDialog() {
+  const ViewOptions original = view_options();
+  FontsDialog dialog(original.fonts, LiteViewerDocumentFonts(MarkdownFonts()),
+                     this);
+  connect(&dialog, &FontsDialog::fontsChanged, this,
+          [this](const MarkdownFonts& fonts) {
+            ViewOptions options = view_options();
+            options.fonts = fonts;
+            emit viewOptionsRequested(options);
+          });
+  if (dialog.exec() != QDialog::Accepted && view_options() != original) {
+    emit viewOptionsRequested(original);
+  }
+}
+
+void LiteViewerWindow::SetReopenLastFile(bool enabled) {
+  reopen_action_->setChecked(enabled);
+}
+
+bool LiteViewerWindow::PrintTo(QPrinter* printer) {
+  if (!view_->has_document() || view_->is_rendering()) {
+    ShowStatus(tr("Nothing to print yet."));
+    return false;
+  }
+  view_->Print(printer);
+  return true;
+}
+
+bool LiteViewerWindow::ExportHtmlTo(const QString& path) {
+  QString error;
+  if (!view_->ExportHtml(path, &error)) {
+    ShowStatus(tr("Export failed: %1").arg(error));
+    return false;
+  }
+  ShowStatus(tr("Exported %1").arg(QDir::toNativeSeparators(path)));
+  return true;
 }
 
 void LiteViewerWindow::SetThemeMode(ThemeMode mode) {
@@ -278,20 +422,17 @@ void LiteViewerWindow::Reload() {
   if (file.isEmpty()) {
     return;
   }
-  const int scroll = view_->ScrollPosition();
-  if (OpenFile(file)) {
-    pending_scroll_ = scroll;
-  }
+  OpenFileAt(file, view_->ScrollPosition());
 }
 
 void LiteViewerWindow::OpenLink(const QUrl& url) {
   const LinkTarget target = ClassifyLink(url, view_->current_file());
   switch (target.action) {
     case LinkAction::kScrollToAnchor:
-      view_->ScrollToAnchor(target.anchor);
+      NavigateToAnchor(target.anchor);
       return;
     case LinkAction::kOpenMarkdown:
-      OpenFile(target.path, target.anchor);
+      NavigateToFile(target.path, target.anchor);
       return;
     case LinkAction::kOpenExternal:
       if (!QDesktopServices::openUrl(target.url)) {
@@ -336,6 +477,216 @@ void LiteViewerWindow::dropEvent(QDropEvent* event) {
   OpenPathsHere(paths);
 }
 
+void LiteViewerWindow::initGoMenu() {
+  QMenu* go_menu = menuBar()->addMenu(tr("&Go"));
+  go_menu->setObjectName(QStringLiteral("liteviewer_go_menu"));
+
+  back_action_ = go_menu->addAction(tr("&Back"));
+  back_action_->setObjectName(QStringLiteral("liteviewer_back_action"));
+  back_action_->setShortcuts(QKeySequence::Back);
+  back_action_->setToolTip(tr("Back (Alt+Left)"));
+  connect(back_action_, &QAction::triggered, this, &LiteViewerWindow::GoBack);
+
+  forward_action_ = go_menu->addAction(tr("&Forward"));
+  forward_action_->setObjectName(QStringLiteral("liteviewer_forward_action"));
+  forward_action_->setShortcuts(QKeySequence::Forward);
+  forward_action_->setToolTip(tr("Forward (Alt+Right)"));
+  connect(forward_action_, &QAction::triggered, this,
+          &LiteViewerWindow::GoForward);
+}
+
+void LiteViewerWindow::initHelpMenu() {
+  QMenu* help_menu = menuBar()->addMenu(tr("&Help"));
+  help_menu->setObjectName(QStringLiteral("liteviewer_help_menu"));
+  QAction* about = help_menu->addAction(tr("&About mdview"));
+  about->setObjectName(QStringLiteral("liteviewer_about_action"));
+  connect(about, &QAction::triggered, this, &LiteViewerWindow::ShowAbout);
+  QAction* about_qt = help_menu->addAction(tr("About &Qt"));
+  about_qt->setObjectName(QStringLiteral("liteviewer_about_qt_action"));
+  connect(about_qt, &QAction::triggered, qApp, &QApplication::aboutQt);
+}
+
+void LiteViewerWindow::initToolBar() {
+  tool_bar_ = addToolBar(tr("Toolbar"));
+  tool_bar_->setObjectName(QStringLiteral("liteviewer_tool_bar"));
+  tool_bar_->setMovable(false);
+  tool_bar_->setIconSize(QSize(20, 20));
+  open_action_->setToolTip(tr("Open (Ctrl+O)"));
+  find_action_->setToolTip(tr("Find (Ctrl+F)"));
+  tool_bar_->addAction(open_action_);
+  tool_bar_->addSeparator();
+  tool_bar_->addAction(back_action_);
+  tool_bar_->addAction(forward_action_);
+  tool_bar_->addSeparator();
+  tool_bar_->addAction(zoom_out_action_);
+  tool_bar_->addAction(zoom_in_action_);
+  tool_bar_->addSeparator();
+  tool_bar_->addAction(find_action_);
+  QAction* outline_action = outline_dock_->toggleViewAction();
+  outline_action->setToolTip(tr("Outline (Ctrl+Shift+O)"));
+  tool_bar_->addAction(outline_action);
+
+  // View > Toolbar; its visibility is part of the saved window state.
+  QAction* toggle = tool_bar_->toggleViewAction();
+  toggle->setText(tr("&Toolbar"));
+  toggle->setObjectName(QStringLiteral("liteviewer_toolbar_action"));
+  if (QMenu* view_menu = menuBar()->findChild<QMenu*>(
+          QStringLiteral("liteviewer_view_menu"))) {
+    QAction* first = view_menu->actions().value(0);
+    view_menu->insertAction(first, toggle);
+    view_menu->insertSeparator(first);
+  }
+  connect(tool_bar_, &QToolBar::visibilityChanged, this,
+          &LiteViewerWindow::NotifyLayoutChanged);
+  UpdateIcons();
+}
+
+void LiteViewerWindow::UpdateIcons() {
+  if (tool_bar_ == nullptr) {
+    return;
+  }
+  // Colors come from the palette, so icons follow the desktop's light/dark
+  // look like the rest of the window chrome.
+  const QPalette& colors = tool_bar_->palette();
+  const QColor color = colors.color(QPalette::Active, QPalette::ButtonText);
+  const QColor disabled =
+      colors.color(QPalette::Disabled, QPalette::ButtonText);
+  open_action_->setIcon(ToolbarIcon(QStringLiteral("open"), color, disabled));
+  back_action_->setIcon(ToolbarIcon(QStringLiteral("back"), color, disabled));
+  forward_action_->setIcon(
+      ToolbarIcon(QStringLiteral("forward"), color, disabled));
+  zoom_in_action_->setIcon(
+      ToolbarIcon(QStringLiteral("zoom-in"), color, disabled));
+  zoom_out_action_->setIcon(
+      ToolbarIcon(QStringLiteral("zoom-out"), color, disabled));
+  find_action_->setIcon(ToolbarIcon(QStringLiteral("find"), color, disabled));
+  outline_dock_->toggleViewAction()->setIcon(
+      ToolbarIcon(QStringLiteral("outline"), color, disabled));
+}
+
+void LiteViewerWindow::ShowAbout() {
+  QMessageBox box(this);
+  box.setObjectName(QStringLiteral("liteviewer_about_box"));
+  box.setWindowTitle(tr("About mdview"));
+  box.setIconPixmap(AppIcon().pixmap(64, 64));
+  box.setTextFormat(Qt::RichText);
+  box.setText(
+      tr("<h3>mdview %1</h3>"
+         "<p>A lightweight Markdown viewer built on qlitemd.</p>"
+         "<p>Qt %2 (built with %3)</p>"
+         "<p>mdview and qlitemd are released under the MIT license. "
+         "Third-party components (md4c, litehtml, QuickJS, highlight.js, "
+         "MathJax, Mermaid and others) keep their own licenses; see the "
+         "NOTICE file that ships with qlitemd.</p>")
+          .arg(QStringLiteral(QLITEMD_VERSION), QString::fromLatin1(qVersion()),
+               QStringLiteral(QT_VERSION_STR)));
+  box.exec();
+}
+
+bool LiteViewerWindow::NavigateToFile(const QString& path,
+                                      const QString& anchor) {
+  const ReadingLocation here = CurrentLocation();
+  if (!OpenFile(path, anchor)) {
+    return false;
+  }
+  history_.Push(here);
+  UpdateActions();
+  return true;
+}
+
+void LiteViewerWindow::NavigateToAnchor(const QString& anchor) {
+  history_.Push(CurrentLocation());
+  view_->ScrollToAnchor(anchor);
+  UpdateActions();
+}
+
+void LiteViewerWindow::GoBack() {
+  if (const auto target = history_.Back(CurrentLocation())) {
+    GoTo(*target);
+  }
+  UpdateActions();
+}
+
+void LiteViewerWindow::GoForward() {
+  if (const auto target = history_.Forward(CurrentLocation())) {
+    GoTo(*target);
+  }
+  UpdateActions();
+}
+
+ReadingLocation LiteViewerWindow::CurrentLocation() const {
+  ReadingLocation location;
+  location.path = NormalizePath(view_->current_file());
+  location.scroll = location.path.isEmpty() ? 0 : view_->ScrollPosition();
+  return location;
+}
+
+void LiteViewerWindow::GoTo(const ReadingLocation& location) {
+  if (location.path == NormalizePath(view_->current_file())) {
+    view_->SetScrollPosition(location.scroll);
+    return;
+  }
+  // A file that vanished since: OpenFile says why in the status bar.
+  OpenFileAt(location.path, location.scroll);
+}
+
+void LiteViewerWindow::closeEvent(QCloseEvent* event) {
+  closing_ = true;
+  emit closing();
+  QMainWindow::closeEvent(event);
+}
+
+void LiteViewerWindow::moveEvent(QMoveEvent* event) {
+  QMainWindow::moveEvent(event);
+  NotifyLayoutChanged();
+}
+
+void LiteViewerWindow::resizeEvent(QResizeEvent* event) {
+  QMainWindow::resizeEvent(event);
+  NotifyLayoutChanged();
+}
+
+void LiteViewerWindow::changeEvent(QEvent* event) {
+  QMainWindow::changeEvent(event);
+  if (event->type() == QEvent::PaletteChange) {
+    UpdateIcons();
+  }
+  if (event->type() == QEvent::ActivationChange && isActiveWindow()) {
+    emit activated();
+  }
+}
+
+void LiteViewerWindow::NotifyLayoutChanged() {
+  // Construction, restoreState() before show(), and closing all fire these
+  // events too; only a visible window's layout is the user's.
+  if (isVisible() && !closing_) {
+    emit layoutChanged();
+  }
+}
+
+void LiteViewerWindow::ShowPrintDialog() {
+  QPrinter printer(QPrinter::HighResolution);
+  QPrintDialog dialog(&printer, this);
+  dialog.setObjectName(QStringLiteral("liteviewer_print_dialog"));
+  if (dialog.exec() == QDialog::Accepted) {
+    PrintTo(&printer);
+  }
+}
+
+void LiteViewerWindow::ShowExportDialog() {
+  const QFileInfo source(view_->current_file());
+  const QString suggested =
+      source.fileName().isEmpty()
+          ? QDir::home().filePath(QStringLiteral("document.html"))
+          : source.dir().filePath(source.completeBaseName() +
+                                  QStringLiteral(".html"));
+  const QString path = QFileDialog::getSaveFileName(
+      this, tr("Export as HTML"), suggested, tr("HTML files (*.html *.htm)"));
+  if (!path.isEmpty()) {
+    ExportHtmlTo(path);
+  }
+}
+
 void LiteViewerWindow::ShowOpenDialog() {
   const QString file = view_->current_file();
   const QString start_dir =
@@ -352,7 +703,7 @@ void LiteViewerWindow::OpenPathsHere(const QStringList& paths) {
   if (paths.isEmpty()) {
     return;
   }
-  OpenFile(paths.first());
+  NavigateToFile(paths.first());
   if (paths.size() > 1) {
     emit openPathsRequested(paths.mid(1));
   }
@@ -376,7 +727,7 @@ void LiteViewerWindow::RebuildRecentMenu() {
     action->setStatusTip(QDir::toNativeSeparators(path));
     action->setToolTip(QDir::toNativeSeparators(path));
     connect(action, &QAction::triggered, this, [this, path] {
-      if (!OpenFile(path)) {
+      if (!NavigateToFile(path)) {
         emit recentFileUnavailable(path);
       }
     });
@@ -446,4 +797,11 @@ void LiteViewerWindow::UpdateZoomLabel() {
 
 void LiteViewerWindow::UpdateActions() {
   reload_action_->setEnabled(!view_->current_file().isEmpty());
+  const bool has_document = view_->has_document();
+  print_action_->setEnabled(has_document);
+  export_action_->setEnabled(has_document);
+  if (back_action_ != nullptr) {
+    back_action_->setEnabled(history_.CanGoBack());
+    forward_action_->setEnabled(history_.CanGoForward());
+  }
 }

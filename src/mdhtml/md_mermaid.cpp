@@ -4,9 +4,11 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,6 +28,25 @@
 #endif
 
 namespace {
+
+int LabelSizePx(const MdBodyFont& font) {
+  return font.size_px > 0 ? font.size_px : kMdDefaultBodyFontPx;
+}
+
+// Flowchart labels wrap at a fixed width, so a larger font would wrap after
+// fewer words. Scaling the width with the font keeps the same wrap points.
+// The defaults are each backend's own: mermaid.js documents 200; merman's is
+// 120 (an explicit 120 reproduces its default output byte for byte). The
+// default size sets nothing, so the output stays exactly the backend's.
+[[maybe_unused]] int ScaledWrapWidth(const MdBodyFont& font,
+                                     int backend_default) {
+  const int size = LabelSizePx(font);
+  if (size == kMdDefaultBodyFontPx) {
+    return 0;
+  }
+  return static_cast<int>(std::lround(static_cast<double>(backend_default) *
+                                      size / kMdDefaultBodyFontPx));
+}
 
 const char* ThemeName(MdTheme theme) {
   return theme == MdTheme::Dark ? "dark" : "default";
@@ -257,20 +278,37 @@ bool JsonStringField(std::string_view json, std::string_view key,
   return false;
 }
 
-std::string EngineOptions(MdTheme theme, const MdFontMetrics& metrics) {
-  const std::string family = metrics.ResolveFamily("sans-serif");
+// Labels take the body font so diagrams read at the same size as the prose
+// around them, instead of Mermaid's own 16px default.
+std::string EngineOptions(MdTheme theme, const MdBodyFont& font,
+                          const MdFontMetrics& metrics) {
+  const std::string family = metrics.ResolveFamily(MdBodyFontFamily(font));
+  const std::string size = std::to_string(LabelSizePx(font));
   std::string json = "{\"site_config\":{\"theme\":\"";
   json += ThemeName(theme);
-  json += "\",\"look\":\"classic\"";
-  if (!family.empty()) {
-    const std::string escaped = JsonEscape(family);
-    json += ",\"fontFamily\":\"";
-    json += escaped;
-    json += "\",\"themeVariables\":{\"fontFamily\":\"";
-    json += escaped;
-    json += "\"}";
+  json += "\",\"look\":\"classic\",\"fontSize\":";
+  json += size;
+  constexpr int kMermanWrapWidthPx = 120;
+  const int wrap = ScaledWrapWidth(font, kMermanWrapWidthPx);
+  if (wrap > 0) {
+    json += ",\"flowchart\":{\"wrappingWidth\":";
+    json += std::to_string(wrap);
+    json += "}";
   }
-  json += "}}";
+  if (!family.empty()) {
+    json += ",\"fontFamily\":\"";
+    json += JsonEscape(family);
+    json += "\"";
+  }
+  json += ",\"themeVariables\":{\"fontSize\":\"";
+  json += size;
+  json += "px\"";
+  if (!family.empty()) {
+    json += ",\"fontFamily\":\"";
+    json += JsonEscape(family);
+    json += "\"";
+  }
+  json += "}}}";
   return json;
 }
 
@@ -339,8 +377,9 @@ std::string ErrorMessage(const MermanNativeResult& result) {
 
 #if defined(QLITEMD_MDHTML_MERMAID_MERMAN)
 
-// Native merman backend: two engine tokens (light/dark), created through the
-// FFI on first use. Not shareable across threads; one instance per worker.
+// Native merman backend: one engine token per (theme, label font), created
+// through the FFI on first use. Not shareable across threads; one instance
+// per worker.
 class MdMermaidNative {
  public:
   explicit MdMermaidNative(std::shared_ptr<const MdFontMetrics> shared)
@@ -352,13 +391,13 @@ class MdMermaidNative {
 
   ~MdMermaidNative() {
     if (api_ready && api.engine_try_close != nullptr) {
-      for (MermanNativeEngineToken& token : engines) {
-        if (token != 0) {
-          api.engine_try_close(token);
-          token = 0;
+      for (auto& entry : engines) {
+        if (entry.second != 0) {
+          api.engine_try_close(entry.second);
         }
       }
     }
+    engines.clear();
   }
 
   MdMermaidNative(const MdMermaidNative&) = delete;
@@ -391,35 +430,27 @@ class MdMermaidNative {
     api_ready = true;
     version = SliceToString(api.package_version);
 
-    for (int index = 0; index < 2; ++index) {
-      const std::string options =
-          EngineOptions(index == 0 ? MdTheme::Light : MdTheme::Dark, *metrics);
-      MermanNativeEngineConfig config{};
-      config.struct_size = MERMAN_NATIVE_STRUCT_SIZE(MermanNativeEngineConfig);
-      config.options_json = BorrowSlice(options);
-      config.text_measure = &MeasureTextCallback;
-      config.text_measure_user_data = this;
-      // MermanNativeResult carries a uint64 allocation token; the x86 ABI
-      // requires both the result record and out_engine to be 8-byte aligned.
-      alignas(8) MermanNativeResult result = MERMAN_NATIVE_RESULT_INIT;
-      const MermanNativeStatus status =
-          api.engine_new(&config, &engines[index], &result);
-      if (status != MERMAN_NATIVE_STATUS_OK ||
-          result.status != MERMAN_NATIVE_STATUS_OK) {
-        error = ErrorMessage(result);
-        api.result_free(&result);
+    // The default-font engines are created up front so a broken native
+    // library fails here, once, rather than on the first diagram.
+    for (const MdTheme theme : {MdTheme::Light, MdTheme::Dark}) {
+      if (EngineFor(theme, MdBodyFont()) == 0) {
         permanently_failed = true;
         return false;
       }
-      api.result_free(&result);
     }
     loaded = true;
     return true;
   }
 
-  MdMermaidResult Render(std::string_view code, MdTheme theme) {
+  MdMermaidResult Render(std::string_view code, MdTheme theme,
+                         const MdBodyFont& font) {
     MdMermaidResult out;
     if (!EnsureLoaded()) {
+      out.error = error;
+      return out;
+    }
+    const MermanNativeEngineToken engine = EngineFor(theme, font);
+    if (engine == 0) {
       out.error = error;
       return out;
     }
@@ -438,10 +469,9 @@ class MdMermaidNative {
     request.uri.struct_size = MERMAN_NATIVE_STRUCT_SIZE(MermanNativeSlice);
     request.options_json = BorrowSlice(options);
 
-    const size_t engine_index = theme == MdTheme::Dark ? 1 : 0;
     alignas(8) MermanNativeResult result = MERMAN_NATIVE_RESULT_INIT;
     const MermanNativeStatus status =
-        api.execute_collect(engines[engine_index], &request, &result);
+        api.execute_collect(engine, &request, &result);
     if (status != MERMAN_NATIVE_STATUS_OK ||
         result.status != MERMAN_NATIVE_STATUS_OK) {
       out.error = ErrorMessage(result);
@@ -460,6 +490,35 @@ class MdMermaidNative {
   const std::string& Version() const { return version; }
 
  private:
+  // Engine options are fixed at creation, so each label font gets its own
+  // engine. Returns 0 and sets |error| when creation fails.
+  MermanNativeEngineToken EngineFor(MdTheme theme, const MdBodyFont& font) {
+    const std::string options = EngineOptions(theme, font, *metrics);
+    const auto found = engines.find(options);
+    if (found != engines.end()) {
+      return found->second;
+    }
+    MermanNativeEngineConfig config{};
+    config.struct_size = MERMAN_NATIVE_STRUCT_SIZE(MermanNativeEngineConfig);
+    config.options_json = BorrowSlice(options);
+    config.text_measure = &MeasureTextCallback;
+    config.text_measure_user_data = this;
+    // MermanNativeResult carries a uint64 allocation token; the x86 ABI
+    // requires both the result record and out_engine to be 8-byte aligned.
+    alignas(8) MermanNativeEngineToken token = 0;
+    alignas(8) MermanNativeResult result = MERMAN_NATIVE_RESULT_INIT;
+    const MermanNativeStatus status = api.engine_new(&config, &token, &result);
+    if (status != MERMAN_NATIVE_STATUS_OK ||
+        result.status != MERMAN_NATIVE_STATUS_OK) {
+      error = ErrorMessage(result);
+      api.result_free(&result);
+      return 0;
+    }
+    api.result_free(&result);
+    engines.emplace(options, token);
+    return token;
+  }
+
   static MermanNativeStatus MeasureTextCallback(
       const MermanNativeTextMeasureRequest* request,
       MermanNativeTextMeasureResult* result, void* user_data) noexcept {
@@ -539,7 +598,9 @@ class MdMermaidNative {
   bool api_ready = false;
   bool loaded = false;
   bool permanently_failed = false;
-  alignas(8) MermanNativeEngineToken engines[2] = {0, 0};
+  // Keyed by the engine options JSON. A worker sees the theme and font of
+  // the documents it renders, so this stays a handful of entries.
+  std::map<std::string, MermanNativeEngineToken> engines;
   std::string error;
   std::string version;
 };
@@ -550,22 +611,51 @@ class MdMermaidNative {
 
 namespace {
 
-// per-diagram theme override: mermaid.render() has no per-call config, but
-// %%{init}%% applies to one render only.
-std::string ThemeDirective(MdTheme theme) {
-  if (theme == MdTheme::Light) {
-    return {};
+// Escapes a value for a single-quoted string inside the init directive.
+std::string DirectiveQuote(std::string_view text) {
+  std::string out;
+  for (const char c : text) {
+    if (c == '\'' || c == '\\') {
+      out.push_back('\\');
+    }
+    if (c != '\n' && c != '\r') {
+      out.push_back(c);
+    }
   }
-  return "%%{init: {'theme': 'dark'}}%%\n";
+  return out;
+}
+
+// Per-diagram theme and label font: mermaid.render() has no per-call config,
+// but %%{init}%% applies to one render only.
+std::string RenderDirective(MdTheme theme, const MdBodyFont& font,
+                            const MdFontMetrics& metrics) {
+  const std::string size = std::to_string(LabelSizePx(font));
+  const std::string family =
+      DirectiveQuote(metrics.ResolveFamily(MdBodyFontFamily(font)));
+  std::string directive = "%%{init: {";
+  if (theme == MdTheme::Dark) {
+    directive += "'theme': 'dark', ";
+  }
+  directive += "'fontSize': " + size + ", ";
+  constexpr int kMermaidJsWrapWidthPx = 200;
+  const int wrap = ScaledWrapWidth(font, kMermaidJsWrapWidthPx);
+  if (wrap > 0) {
+    directive +=
+        "'flowchart': {'wrappingWidth': " + std::to_string(wrap) + "}, ";
+  }
+  std::string variables = "'fontSize': '" + size + "px'";
+  if (!family.empty()) {
+    directive += "'fontFamily': '" + family + "', ";
+    variables += ", 'fontFamily': '" + family + "'";
+  }
+  directive += "'themeVariables': {" + variables + "}}}%%\n";
+  return directive;
 }
 
 // YAML frontmatter must stay first; insert the directive after its closing
 // line when present.
-std::string ApplyThemeDirective(std::string code, MdTheme theme) {
-  const std::string directive = ThemeDirective(theme);
-  if (directive.empty()) {
-    return code;
-  }
+std::string ApplyRenderDirective(std::string code,
+                                 const std::string& directive) {
   const std::size_t first_line_end = code.find('\n');
   if (first_line_end != std::string::npos &&
       TrimView(code.substr(0, first_line_end)) == "---") {
@@ -651,14 +741,15 @@ class MdMermaidJs {
         });
   }
 
-  MdMermaidResult Render(std::string_view code, MdTheme theme) {
+  MdMermaidResult Render(std::string_view code, MdTheme theme,
+                         const MdBodyFont& font) {
     MdMermaidResult out;
     if (!EnsureLoaded() || !EnsureInitialized()) {
       out.error = "mermaid engine failed to load";
       return out;
     }
-    const std::string svg =
-        RenderSvg(ApplyThemeDirective(std::string(code), theme));
+    const std::string svg = RenderSvg(ApplyRenderDirective(
+        std::string(code), RenderDirective(theme, font, *metrics)));
     if (svg.empty()) {
       out.error = "mermaid render failed";
       return out;
@@ -764,7 +855,7 @@ class MdMermaidJs {
     }
     // htmlLabels:false keeps text out of <foreignObject>, which no SVG
     // rasterizer in this project understands. initialize replaces config, so
-    // every option is listed here; the theme stays per-diagram.
+    // every option is listed here; theme and font stay per-diagram.
     static const char* const kInit =
         "mermaid.initialize({"
         "  startOnLoad: false,"
@@ -909,9 +1000,10 @@ struct MdMermaidEngine::Impl {
 
   // Tries one backend; prefixes the error with its name so a fallback that
   // also fails reports both causes.
-  bool TryNative(std::string_view code, MdTheme theme, MdMermaidResult* out) {
+  bool TryNative(std::string_view code, MdTheme theme, const MdBodyFont& font,
+                 MdMermaidResult* out) {
 #if defined(QLITEMD_MDHTML_MERMAID_MERMAN)
-    *out = Native().Render(code, theme);
+    *out = Native().Render(code, theme, font);
     if (out->ok) {
       out->backend_used = MdMermaidBackend::kNative;
       return true;
@@ -921,14 +1013,16 @@ struct MdMermaidEngine::Impl {
 #else
     (void)code;
     (void)theme;
+    (void)font;
     (void)out;
     return false;
 #endif
   }
 
-  bool TryJs(std::string_view code, MdTheme theme, MdMermaidResult* out) {
+  bool TryJs(std::string_view code, MdTheme theme, const MdBodyFont& font,
+             MdMermaidResult* out) {
 #if defined(QLITEMD_MDHTML_QUICKJS)
-    *out = Js().Render(code, theme);
+    *out = Js().Render(code, theme, font);
     if (out->ok) {
       out->backend_used = MdMermaidBackend::kQuickjs;
       return true;
@@ -938,13 +1032,15 @@ struct MdMermaidEngine::Impl {
 #else
     (void)code;
     (void)theme;
+    (void)font;
     (void)out;
     return false;
 #endif
   }
 
   MdMermaidResult Render(std::string_view code, MdTheme theme,
-                         MdMermaidBackend mode, MdMermaidBackend* used) {
+                         MdMermaidBackend mode, MdMermaidBackend* used,
+                         const MdBodyFont& font) {
     constexpr bool kHasNative =
 #if defined(QLITEMD_MDHTML_MERMAID_MERMAN)
         true;
@@ -971,10 +1067,10 @@ struct MdMermaidEngine::Impl {
 
     if (mode == MdMermaidBackend::kNative) {
       if (kHasNative) {
-        if (TryNative(code, theme, &out)) {
+        if (TryNative(code, theme, font, &out)) {
           return accept();
         }
-      } else if (kHasJs && TryJs(code, theme, &out)) {
+      } else if (kHasJs && TryJs(code, theme, font, &out)) {
         return accept();
       }
       if (!out.ok && out.error.empty()) {
@@ -984,10 +1080,10 @@ struct MdMermaidEngine::Impl {
     }
     if (mode == MdMermaidBackend::kQuickjs) {
       if (kHasJs) {
-        if (TryJs(code, theme, &out)) {
+        if (TryJs(code, theme, font, &out)) {
           return accept();
         }
-      } else if (kHasNative && TryNative(code, theme, &out)) {
+      } else if (kHasNative && TryNative(code, theme, font, &out)) {
         return accept();
       }
       if (!out.ok && out.error.empty()) {
@@ -998,13 +1094,13 @@ struct MdMermaidEngine::Impl {
 
     std::string native_error;
     if (kHasNative) {
-      if (TryNative(code, theme, &out)) {
+      if (TryNative(code, theme, font, &out)) {
         return accept();
       }
       native_error = out.error;
     }
     if (kHasJs) {
-      if (TryJs(code, theme, &out)) {
+      if (TryJs(code, theme, font, &out)) {
         return accept();
       }
       if (!native_error.empty()) {
@@ -1072,8 +1168,9 @@ bool MdMermaidEngine::EnsureLoaded() { return impl_->EnsureLoaded(); }
 
 MdMermaidResult MdMermaidEngine::Render(std::string_view code, MdTheme theme,
                                         MdMermaidBackend mode,
-                                        MdMermaidBackend* backend_used) {
-  return impl_->Render(code, theme, mode, backend_used);
+                                        MdMermaidBackend* backend_used,
+                                        const MdBodyFont& font) {
+  return impl_->Render(code, theme, mode, backend_used, font);
 }
 
 const char* MdMermaidBackendName(MdMermaidBackend backend) {
@@ -1090,7 +1187,7 @@ const char* MdMermaidBackendName(MdMermaidBackend backend) {
 
 std::string MdMermaidRenderKey(std::string_view code, MdTheme theme,
                                const MdFontMetrics& metrics,
-                               MdMermaidBackend mode) {
+                               MdMermaidBackend mode, const MdBodyFont& font) {
   std::string key = ThemeName(theme);
   key.push_back('|');
   key += metrics.Fingerprint();
@@ -1111,6 +1208,10 @@ std::string MdMermaidRenderKey(std::string_view code, MdTheme theme,
   key += compiled;
   key.push_back(':');
   key += MdMermaidBackendName(mode);
+  key += "|font:";
+  key += std::to_string(LabelSizePx(font));
+  key.push_back(':');
+  key += MdBodyFontFamily(font);
   key.push_back('|');
   key.append(code);
   return key;

@@ -78,9 +78,29 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -L MARKDOWN
 
+      - name: Smoke mdview
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          .\build\bin\mdview.exe --smoke README.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Install SDK
         shell: pwsh
         run: cmake --install build --prefix "$env:GITHUB_WORKSPACE/stage"
+
+      - name: Smoke installed mdview
+        shell: pwsh
+        run: |
+          # windeployqt staged Qt next to mdview.exe; add only the offscreen
+          # platform plugin, which it does not deploy.
+          $bin = "$env:GITHUB_WORKSPACE\stage\bin"
+          Copy-Item "$env:QT_ROOT_DIR\plugins\platforms\qoffscreen.dll" "$bin\platforms\"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          & "$bin\mdview.exe" --smoke README.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build minimal consumer
         shell: pwsh
@@ -207,6 +227,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure -L MARKDOWN
 
+      - name: Smoke mdview
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/bin/mdview --smoke README.md
+
       - name: Check formatting
         run: |
           python3 -m pip install --user --break-system-packages clang-format==21.1.2
@@ -219,6 +244,21 @@ jobs:
 
       - name: Install SDK
         run: cmake --install build --prefix "$GITHUB_WORKSPACE/stage"
+
+      - name: Smoke installed mdview
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # Native backends must resolve from stage/lib via RUNPATH, not from
+          # the source tree.
+          if readelf -d stage/bin/mdview | grep NEEDED | grep -q '/'; then
+            readelf -d stage/bin/mdview | grep NEEDED
+            echo "::error title=mdview links an absolute path::see log"
+            exit 1
+          fi
+          export QT_PLUGIN_PATH="$QT_ROOT_DIR/plugins"
+          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:${LD_LIBRARY_PATH:-}" \
+            ./stage/bin/mdview --smoke README.md
 
       - name: Build minimal consumer
         run: |

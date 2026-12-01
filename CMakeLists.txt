@@ -237,6 +237,20 @@ if(_qlitemd_has_ratex)
         "${_qlitemd_ratex_dir}/bin/${QLITEMD_PLATFORM_DIR}/${_ratex_file}")
 endif()
 
+# The prebuilt .so files carry no SONAME, so a plain link would record their
+# absolute source-tree path in every binary (DT_NEEDED), and installed or
+# copied binaries would break. NO_SONAME links them as -l<name>, so the
+# loader finds them through RPATH ($ORIGIN in the build tree; see each
+# target's INSTALL_RPATH once installed).
+if(NOT WIN32)
+    foreach(_qlitemd_native_target qlitemd_resvg qlitemd_merman qlitemd_ratex)
+        if(TARGET ${_qlitemd_native_target})
+            set_target_properties(${_qlitemd_native_target} PROPERTIES
+                IMPORTED_NO_SONAME TRUE)
+        endif()
+    endforeach()
+endif()
+
 # Tests and examples use different runtime directories; stage the selected
 # native libraries next to each so ctest and qt_md_viewer start without a
 # manually adjusted PATH/LD_LIBRARY_PATH.

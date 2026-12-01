@@ -8,7 +8,7 @@ class QTreeWidget;
 class QTreeWidgetItem;
 
 // Heading tree of the current document. Rebuilt whenever the view's outline
-// changes; activating a heading scrolls the document to it.
+// changes.
 class OutlineDock : public QDockWidget {
   Q_OBJECT
 
@@ -17,6 +17,11 @@ class OutlineDock : public QDockWidget {
   ~OutlineDock() override;
 
   QTreeWidget* tree() const { return tree_; }
+
+ signals:
+  // The reader picked a heading; the window scrolls there (and records the
+  // jump in its history).
+  void headingActivated(const QString& anchor);
 
  private:
   void initUi();

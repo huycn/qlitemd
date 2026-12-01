@@ -16,7 +16,7 @@ Chromium or Node.js at runtime.
 [![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#requirements)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#requirements)
 
-[中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
+[中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [mdview](#lightweight-viewer-mdview) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
 
 ![qlitemd qt_md_viewer screenshot](docs/images/screenshot.png)
 
@@ -241,15 +241,21 @@ cmake --build build-qt6
 ```
 
 Windows builds generate `build/bin/run_qt_md_viewer.bat`, which sets `PATH`
-and `QT_PLUGIN_PATH` before launching the viewer.
+and `QT_PLUGIN_PATH` before launching the viewer, and `build/bin/run_mdview.bat`
+for the lightweight viewer (it stays in the current directory, so relative
+file arguments work). On Linux, run `build/bin/mdview` directly.
 
 Build options:
 
-- `QLITEMD_QT_MAJOR` — `5` (default) or `6`
+- `QLITEMD_QT_MAJOR` — `6` or `5` (default: Qt 6 when CMake finds it,
+  otherwise Qt 5)
 - `QLITEMD_BUILD_QT_WIDGET` — build the Qt `markdown_view` component
   (default `ON`; set `OFF` for a core-only build)
 - `QLITEMD_BUILD_QT_MD_VIEWER` — build the qt_md_viewer application (default `ON`
   at top level)
+- `QLITEMD_BUILD_QT_MD_LITEVIEWER` — build the lightweight `mdview` viewer
+  (default `ON` at top level; forced `OFF` by `QLITEMD_CORE_ONLY` or
+  `QLITEMD_BUILD_QT_WIDGET=OFF`)
 - `QLITEMD_BUILD_TESTS` — build the test suite (default `ON` at top level)
 - `QLITEMD_INSTALL` — generate install rules (default `ON` at top level,
   `OFF` when embedded with `add_subdirectory`)
@@ -289,7 +295,9 @@ QuickJS), public core headers, license files and a CMake package
 config. Where the platform has the prebuilt library, `bin/merman_ffi.dll` is
 included too. On Windows, `windeployqt` is invoked during
 install, and the in-tree `FluentUI3Style` and `ExWidgets` DLLs are copied next
-to the viewer.
+to the viewer. The `Runtime` component also installs `bin/mdview` (with
+`windeployqt` on Windows). On Linux the native backends install to `lib/`,
+and installed binaries find them through an `$ORIGIN`-relative RUNPATH.
 
 Consumers can then use:
 
@@ -352,6 +360,48 @@ image preview/save-as, formula and Mermaid source inspection, HTML/PDF
 export and render-status panel remain. It is also the reference
 integration for host-side policy such as link handling and settings.
 
+## Lightweight viewer (mdview)
+
+`apps/qt_md_liteviewer` builds `mdview`, a small single-document-per-window
+viewer that uses only `qlitemd::markdown_view` and Qt Widgets (no FluentUI,
+no QWindowKit). It runs on Linux and Windows with Qt 5.12+ or Qt 6.
+
+```bash
+mdview [files...]          # one window per file; no file: reopen the last one
+mdview --theme dark a.md   # auto | light | dark, for this run only
+mdview --new-instance a.md # separate process instead of the running one
+mdview --smoke a.md        # render, then exit 0 (CI)
+mdview --screenshot out.png a.md
+```
+
+- One process per user owns every window, so the render service, QuickJS
+  runtimes and caches load once (about 21% less memory than three separate
+  processes for three documents). A second `mdview a.md` hands the file to the
+  running instance over a local socket and exits. The socket lives in a
+  directory only the user can write (`$XDG_RUNTIME_DIR` on Linux), and both
+  ends check that the peer runs as the same user.
+- Opening a file from inside a window (File > Open, Open Recent,
+  drag-and-drop, a relative `.md` link) replaces that window's document;
+  `http(s)`/`mailto` links open in the desktop browser.
+- Live reload, Back/Forward (Alt+Left/Right), zoom, a find bar (Ctrl+F, F3),
+  a heading outline (Ctrl+Shift+O), print and HTML export, View menu switches
+  for code line numbers, formulas, Mermaid and GitHub-style admonitions.
+- View > Fonts sets the text and code font family and size (default: the
+  theme's fonts, with 14px text). Formulas and Mermaid labels follow the
+  text size, and Mermaid labels use the text family. Edits preview live in
+  every window; Cancel restores the previous fonts.
+- Themes: View > Theme picks Auto, Light or Dark. Auto follows the desktop:
+  on Linux it reads the `color-scheme` preference from xdg-desktop-portal
+  first, because Qt's own platform theme can disagree (the KDE theme reports
+  Light when `kdeglobals` sets no color scheme). Without a portal it uses
+  Qt's color scheme (Qt 6.5+) and then the palette. On GNOME and tiling
+  compositors, install `xdg-desktop-portal` (with the GTK or GNOME backend)
+  so the preference is visible. The window frame and menus follow the Qt
+  platform theme, not the document theme.
+- Settings (theme, view switches, fonts, zoom, window layout, recent files,
+  last document and scroll position) are stored in the user's `mdview` settings
+  file (`~/.config/qlitemd/mdview.conf` on Linux).
+
 ## Layout
 
 - `src/mdhtml/` — the zero-Qt core library (`qlitemd_mdhtml`)
@@ -359,12 +409,15 @@ integration for host-side policy such as link handling and settings.
 - `resources/` — theme CSS and JS payloads for the QuickJS Mermaid/formula paths;
   `resources/licenses/` holds the license texts for those payloads
 - `apps/qt_md_viewer/` — the FluentUI application
+- `apps/qt_md_liteviewer/` — the lightweight `mdview` viewer
 - `examples/qt_widget_minimal/` — add_subdirectory consumer smoke example
 - `examples/minimal/` — zero-Qt console example for an installed SDK
 - `examples/avalonia_mdhtml/` — .NET 10/Avalonia validation harness for the shared C ABI
 - `tests/mdhtml/` — headless core GoogleTest suite
 - `tests/markdown_view/` — headless widget GoogleTest suite
 - `tests/qt_md_viewer/` — headless tests for the example's tree/search/bookmark modules
+- `tests/qt_md_liteviewer/` — headless tests for `mdview` (logic, single
+  instance, windows)
 - `cmake/` — package config template and test helpers
 - `demo/shell/` — optional QWindowKit/FluentTitleBar shell experiments
   (`QLITEMD_BUILD_SHELL_DEMOS`, off by default)
@@ -382,7 +435,8 @@ integration for host-side policy such as link handling and settings.
 - PDF export paginates by slicing the layout, so a very long element can be
   split across pages.
 - Linux and Qt 6 have core/widget test coverage; `qt_md_viewer` runtime and
-  visual sign-off are still pending. A separate CI job builds the core with
+  visual sign-off are still pending. `mdview` is built and smoke-tested on
+  Linux and Windows in CI. A separate CI job builds the core with
   no Qt at all.
 - FluentUI uses the system `Segoe Fluent Icons` font and falls back to
   `Segoe MDL2 Assets`; the Microsoft font is not redistributed with this
@@ -397,7 +451,7 @@ maintainers and contributors.
 | --- | --- | --- | --- |
 | [litehtml](https://github.com/litehtml/litehtml) | 0.10 (snapshot) | HTML/CSS layout | BSD-3-Clause |
 | [qlitehtml](https://github.com/qtproject/qlitehtml) | 1.0 (snapshot) | Qt widget bridge | BSD-3-Clause |
-| [md4c](https://github.com/mity/md4c) | 0.6.0 | Markdown parser | MIT |
+| [md4c](https://github.com/mity/md4c) | 0.6.0 (+ `[~]`/`[-]` task patch) | Markdown parser | MIT |
 | [quickjs-ng](https://github.com/quickjs-ng/quickjs) | 0.17.0 | JavaScript runtime (MathJax and mermaid.js fallback) | MIT |
 | [RaTeX](https://github.com/erweixin/RaTeX) | 0.1.15 | Native TeX to SVG | MIT |
 | [gumbo-parser](https://github.com/google/gumbo-parser) | bundled with litehtml | HTML5 parser | Apache-2.0 |

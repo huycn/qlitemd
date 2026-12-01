@@ -21,6 +21,8 @@ struct MdRenderOptions {
   MdMermaidBackend mermaid_backend = MdMermaidBackend::kAuto;
   MdFormulaBackend formula_backend = MdFormulaBackend::kAuto;
   MdSvgProfile svg_profile = MdSvgProfile::kPortable;
+  // Sizes formulas and diagram labels, and sets the diagram label family.
+  MdBodyFont body_font;
 };
 
 struct MdRenderStats {

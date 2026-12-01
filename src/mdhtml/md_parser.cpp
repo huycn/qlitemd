@@ -8,6 +8,7 @@
 
 #include "md_block_model.h"
 #include "md_callout.h"
+#include "md_task_list.h"
 #include "md_text.h"
 
 extern "C" {
@@ -523,6 +524,7 @@ MdParseResult ParseMarkdown(std::string_view markdown, bool extract_math,
   if (admonition_mode == MdAdmonitionMode::kMpe) {
     parsed.html = ApplyMpeCallouts(parsed.html);
   }
+  parsed.html = ApplyTaskListCheckboxes(parsed.html);
   parsed.blocks = CollectCodeBlocks(parsed.html);
   return parsed;
 }

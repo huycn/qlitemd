@@ -388,7 +388,7 @@ class MdRenderJobImpl : public MdRenderJob,
         }
         add(MdLaneTaskKind::Formula,
             MdFormulaRenderKey(tex, segment.display, options_.formula_color,
-                               options_.formula_backend),
+                               options_.formula_backend, FormulaEmPx()),
             tex, std::string(), segment.display);
       }
     }
@@ -404,7 +404,7 @@ class MdRenderJobImpl : public MdRenderJob,
       if (options_.mermaid && block.language == "mermaid") {
         add(MdLaneTaskKind::Mermaid,
             MdMermaidRenderKey(block.code, options_.theme, *runtime_->metrics,
-                               options_.mermaid_backend),
+                               options_.mermaid_backend, options_.body_font),
             block.code, "mermaid", false);
       }
     }
@@ -492,6 +492,10 @@ class MdRenderJobImpl : public MdRenderJob,
     TaskDone();
   }
 
+  double FormulaEmPx() const {
+    return MdFormulaEmPx(options_.body_font.size_px);
+  }
+
   void RunFormula(std::size_t index, MdFormulaEngine& engine) {
     const MdLaneTask& task = tasks_[index];
     engine.SetInterruptFlag(&cancel_);
@@ -499,7 +503,7 @@ class MdRenderJobImpl : public MdRenderJob,
     try {
       rendered =
           engine.Render(task.payload, task.display, options_.formula_color,
-                        options_.formula_backend);
+                        options_.formula_backend, nullptr, FormulaEmPx());
     } catch (...) {
       rendered.ok = false;
     }
@@ -518,7 +522,8 @@ class MdRenderJobImpl : public MdRenderJob,
     MdMermaidResult rendered;
     try {
       rendered =
-          engine.Render(task.payload, options_.theme, options_.mermaid_backend);
+          engine.Render(task.payload, options_.theme, options_.mermaid_backend,
+                        nullptr, options_.body_font);
     } catch (...) {
       rendered.ok = false;
     }
@@ -548,8 +553,9 @@ class MdRenderJobImpl : public MdRenderJob,
       return it != highlight_results_.end() ? it->second : std::string();
     }
     if (kind == MdRenderKind::Formula) {
-      const std::string key = MdFormulaRenderKey(
-          payload, display, options_.formula_color, options_.formula_backend);
+      const std::string key =
+          MdFormulaRenderKey(payload, display, options_.formula_color,
+                             options_.formula_backend, FormulaEmPx());
       std::lock_guard<std::mutex> lock(results_mutex_);
       const auto it = formula_results_.find(key);
       if (it == formula_results_.end()) {
@@ -557,8 +563,9 @@ class MdRenderJobImpl : public MdRenderJob,
       }
       return AssetImgTag(MdAssetKind::Formula, key, it->second, display);
     }
-    const std::string key = MdMermaidRenderKey(
-        payload, options_.theme, *runtime_->metrics, options_.mermaid_backend);
+    const std::string key =
+        MdMermaidRenderKey(payload, options_.theme, *runtime_->metrics,
+                           options_.mermaid_backend, options_.body_font);
     std::lock_guard<std::mutex> lock(results_mutex_);
     const auto it = mermaid_results_.find(key);
     if (it == mermaid_results_.end()) {

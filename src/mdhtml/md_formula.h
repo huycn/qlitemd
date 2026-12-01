@@ -38,10 +38,12 @@ class MdFormulaEngine {
   // kAuto tries RaTeX first and falls back to MathJax per formula when the
   // native render fails. Explicit modes degrade to the other backend when
   // the requested one is not compiled in. *backend_used reports which
-  // backend actually produced the SVG.
+  // backend actually produced the SVG. |em_px| is the TeX em in pixels;
+  // see MdFormulaEmPx.
   MdFormulaResult Render(std::string_view tex, bool display, MdColor color,
                          MdFormulaBackend mode = MdFormulaBackend::kAuto,
-                         MdFormulaBackend* backend_used = nullptr);
+                         MdFormulaBackend* backend_used = nullptr,
+                         double em_px = MdFormulaEmPx(kMdDefaultBodyFontPx));
 
   // QuickJS only: setting the flag interrupts a running evaluation. The
   // native RaTeX backend is not interruptible and ignores it.
@@ -52,10 +54,11 @@ class MdFormulaEngine {
   std::unique_ptr<Impl> impl_;
 };
 
-// Stable dedupe key: trimmed TeX, display flag, colour, compiled backends
-// and the requested backend mode.
-std::string MdFormulaRenderKey(std::string_view tex, bool display,
-                               MdColor color,
-                               MdFormulaBackend mode = MdFormulaBackend::kAuto);
+// Stable dedupe key: trimmed TeX, display flag, colour, compiled backends,
+// the requested backend mode and the em size.
+std::string MdFormulaRenderKey(
+    std::string_view tex, bool display, MdColor color,
+    MdFormulaBackend mode = MdFormulaBackend::kAuto,
+    double em_px = MdFormulaEmPx(kMdDefaultBodyFontPx));
 
 #endif  // FILE_MDHTML_MD_FORMULA_H_

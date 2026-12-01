@@ -284,8 +284,15 @@ static void
 render_open_li_block(MD_HTML* r, const MD_BLOCK_LI_DETAIL* det)
 {
     if(det->is_task) {
-        RENDER_VERBATIM(r, "<li class=\"task-list-item\">"
-                          "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled");
+        /* qlitemd: [~] marks a partly done task, [-] a dropped one. The
+         * state goes on the item too, so a theme can style its text. */
+        const char* state = (det->task_mark == '~') ? " partial"
+                          : (det->task_mark == '-') ? " dropped" : "";
+        RENDER_VERBATIM(r, "<li class=\"task-list-item");
+        RENDER_VERBATIM(r, state);
+        RENDER_VERBATIM(r, "\"><input type=\"checkbox\" class=\"task-list-item-checkbox");
+        RENDER_VERBATIM(r, state);
+        RENDER_VERBATIM(r, "\" disabled");
         if(r->flags & MD_HTML_FLAG_XHTML) RENDER_VERBATIM(r, "=\"true\"");
         if(det->task_mark == 'x' || det->task_mark == 'X') {
             RENDER_VERBATIM(r, " checked");

@@ -54,6 +54,62 @@ TEST(MdMermaidTest, RendersSvgForBothThemes) {
   EXPECT_NE(dark.svg.svg, light.svg.svg);
 }
 
+// Node labels use the body font, not Mermaid's 16px default, under every
+// compiled backend and both themes.
+TEST(MdMermaidTest, LabelsUseBodyFont) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  ASSERT_TRUE(engine.EnsureLoaded());
+  MdBodyFont custom;
+  custom.family = "\"Test Sans\", sans-serif";
+  custom.size_px = 21;
+  for (const MdBodyFont& font : {MdBodyFont(), custom}) {
+    const std::string expected =
+        "font-size:" + std::to_string(font.size_px) + "px";
+    for (const MdMermaidBackend mode :
+         {MdMermaidBackend::kNative, MdMermaidBackend::kQuickjs}) {
+      for (const MdTheme theme : {MdTheme::Light, MdTheme::Dark}) {
+        const MdMermaidResult result = engine.Render(
+            "graph TD; A[Hello]-->B[World];", theme, mode, nullptr, font);
+        ASSERT_TRUE(result.ok) << result.error;
+        const std::string& svg = result.svg.svg;
+        EXPECT_NE(svg.find(expected), std::string::npos)
+            << static_cast<int>(result.backend_used) << " " << expected;
+        EXPECT_EQ(svg.find("font-size:16px"), std::string::npos)
+            << static_cast<int>(result.backend_used);
+        EXPECT_NE(svg.find("Test Sans"), std::string::npos)
+            << static_cast<int>(result.backend_used);
+      }
+    }
+  }
+}
+
+#if defined(QLITEMD_MDHTML_MERMAID_MERMAN)
+
+// merman wraps flowchart labels at a fixed width; a larger label font scales
+// that width, so a label that fits on one line at 15px still does at 22px.
+// RecordingMetrics makes "Hello  World!!" 105px wide at 15px and 154px at
+// 22px, past merman's unscaled 120px.
+TEST(MdMermaidTest, LargerLabelsKeepTheirWrapPoints) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  ASSERT_TRUE(engine.EnsureLoaded());
+  MdBodyFont large;
+  large.size_px = 22;
+  const char* code = "graph TD; A[\"Hello  World!!\"];";
+  const MdMermaidResult normal = engine.Render(
+      code, MdTheme::Light, MdMermaidBackend::kNative, nullptr, MdBodyFont());
+  const MdMermaidResult scaled = engine.Render(
+      code, MdTheme::Light, MdMermaidBackend::kNative, nullptr, large);
+  ASSERT_TRUE(normal.ok) << normal.error;
+  ASSERT_TRUE(scaled.ok) << scaled.error;
+  // Padding is fixed, so one line grows ~1.15x here; a second line ~1.6x.
+  EXPECT_LT(scaled.svg.height, normal.svg.height * 1.4)
+      << normal.svg.height << " -> " << scaled.svg.height;
+}
+
+#endif
+
 TEST(MdMermaidTest, InvalidSourceFails) {
   auto metrics = std::make_shared<RecordingMetrics>();
   MdMermaidEngine engine(metrics);

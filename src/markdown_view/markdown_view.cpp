@@ -34,6 +34,7 @@
 #include "code_highlighter.h"
 #include "formula_renderer.h"
 #include "html_escape.h"
+#include "markdown_fonts.h"
 #include "markdown_render_context.h"
 #include "markdown_render_context_internal.h"
 #include "markdown_theme.h"
@@ -158,7 +159,7 @@ QString LoadCssResource(const QString& path) {
     return QStringLiteral(
         "body { font-family: sans-serif; font-size: 15px;"
         " line-height: 1.6; margin: 0; }\n"
-        ".md-page { max-width: 980px; margin: 0 auto; padding: 24px 48px; }\n"
+        ".md-page { padding: 16px 24px; }\n"
         "pre, code { font-family: monospace; }\n"
         "pre { background: #f6f8fa; padding: 8px; overflow-x: auto; }\n"
         "table { border-collapse: collapse; }\n"
@@ -314,7 +315,7 @@ QColor SearchHighlightColor(MarkdownTheme theme) {
 }
 
 QString WrapDocument(const QString& body, const QString& css) {
-  // 正文包一层 .md-page：限宽/居中/内边距都在这一层做。qlitehtml 里 body
+  // 正文包一层 .md-page：内边距（以及宿主要的限宽/居中）都在这一层做。qlitehtml 里 body
   // 的尺寸恒等于视口（container_qpainter.cpp 的 hit-test 注释），body 上写
   // max-width 与自动边距不可靠，必须用普通 div
   return QStringLiteral(
@@ -359,37 +360,53 @@ QString AssetKindName(const MdAsset& asset) {
                                             : QStringLiteral("mermaid");
 }
 
+// A non-default document font changes formula size and diagram labels, so
+// it joins the asset keys. The default adds nothing: tokens and persistent
+// cache entries from before font settings existed stay valid.
+QString BodyFontKey(const MdBodyFont& font) {
+  if (font == MdBodyFont()) {
+    return QString();
+  }
+  return QStringLiteral("|font:%1:").arg(font.size_px) +
+         QString::fromStdString(MdBodyFontFamily(font));
+}
+
 // Keep the adapter's historical mj: token scheme: public APIs, the qlitehtml
 // pixmap callback and ExportHtml all key on it.
 QString AssetToken(const MdAsset& asset, MarkdownTheme theme,
                    const QColor& formula_color,
                    MarkdownMermaidBackend mermaid_backend,
-                   MarkdownFormulaBackend formula_backend) {
+                   MarkdownFormulaBackend formula_backend,
+                   const QString& font_key) {
   if (asset.kind == MdAssetKind::Formula) {
     return MakeImageToken(
         QStringLiteral("f/"),
         FormulaRenderKey(QString::fromStdString(asset.source), asset.display,
-                         formula_color, formula_backend));
+                         formula_color, formula_backend) +
+            font_key);
   }
   return MakeImageToken(QStringLiteral("m/"),
                         MermaidRenderKey(QString::fromStdString(asset.source),
-                                         theme, mermaid_backend));
+                                         theme, mermaid_backend) +
+                            font_key);
 }
 
 QString AssetDiskKey(const MdAsset& asset, MarkdownTheme theme,
                      const QColor& formula_color,
                      MarkdownMermaidBackend mermaid_backend,
-                     MarkdownFormulaBackend formula_backend) {
+                     MarkdownFormulaBackend formula_backend,
+                     const QString& font_key) {
   if (asset.kind == MdAssetKind::Formula) {
     return MakeRenderCacheKey(
         QStringLiteral("formula"),
         QString::fromStdString(asset.source).trimmed(),
         FormulaRenderKey(QString::fromStdString(asset.source), asset.display,
-                         formula_color, formula_backend));
+                         formula_color, formula_backend) +
+            font_key);
   }
-  return MakeRenderCacheKey(QStringLiteral("mermaid"),
-                            QString::fromStdString(asset.source),
-                            MermaidRenderVariant(theme, mermaid_backend));
+  return MakeRenderCacheKey(
+      QStringLiteral("mermaid"), QString::fromStdString(asset.source),
+      MermaidRenderVariant(theme, mermaid_backend) + font_key);
 }
 
 bool RasterizeAssetSvg(const MdAsset& asset, QImage* image, QString* error) {
@@ -433,11 +450,12 @@ void PrepareCoreAssets(const MdHtmlResult& result, MarkdownTheme theme,
                        MarkdownMermaidBackend mermaid_backend,
                        const RenderCacheConfig& formula_config,
                        const RenderCacheConfig& mermaid_config,
-                       MdViewCorePrepared* prepared) {
+                       const QString& font_key, MdViewCorePrepared* prepared) {
   prepared->body_html = QString::fromStdString(result.html);
   for (const MdAsset& asset : result.assets) {
-    const QString token = AssetToken(asset, theme, formula_color,
-                                     mermaid_backend, formula_backend);
+    const QString token =
+        AssetToken(asset, theme, formula_color, mermaid_backend,
+                   formula_backend, font_key);
     MdViewPreparedAsset entry;
     entry.token = token;
     if (asset.kind == MdAssetKind::Formula) {
@@ -453,8 +471,9 @@ void PrepareCoreAssets(const MdHtmlResult& result, MarkdownTheme theme,
     const QString kind_name = AssetKindName(asset);
     const RenderCacheConfig& config =
         asset.kind == MdAssetKind::Formula ? formula_config : mermaid_config;
-    const QString disk_key = AssetDiskKey(asset, theme, formula_color,
-                                          mermaid_backend, formula_backend);
+    const QString disk_key =
+        AssetDiskKey(asset, theme, formula_color, mermaid_backend,
+                     formula_backend, font_key);
     CachedImage cached;
     if (config.enabled &&
         LoadRenderCacheEntry(config, kind_name, disk_key, &cached) &&
@@ -628,6 +647,9 @@ void MarkdownView::initUi() {
   // 缩放快捷键与 Ctrl+C 要做成控件的内置能力：Wheel 发到 viewport、
   // KeyPress 发到 widget 本身，两处都装（见 eventFilter）
   html_->setFocusPolicy(Qt::StrongFocus);
+  // Hosts call setFocus() on the view; keys (scrolling, Ctrl+C) must then
+  // reach the page, not this wrapper.
+  setFocusProxy(html_);
   html_->installEventFilter(this);
   html_->viewport()->installEventFilter(this);
 
@@ -1203,6 +1225,15 @@ void MarkdownView::SetAdmonitionMode(MarkdownAdmonitionMode mode) {
   ReapplyDocument();
 }
 
+void MarkdownView::SetDocumentFonts(const MarkdownFonts& fonts) {
+  const MarkdownFonts normalized = NormalizeMarkdownFonts(fonts);
+  if (fonts_ == normalized) {
+    return;
+  }
+  fonts_ = normalized;
+  ReapplyDocument();
+}
+
 void MarkdownView::SetTheme(MarkdownTheme theme) {
   if (theme_ == theme) {
     return;
@@ -1243,14 +1274,18 @@ void MarkdownView::AppendThemeStyleSheet(MarkdownTheme theme,
 QString MarkdownView::CssForTheme(MarkdownTheme theme) const {
   const QString& custom = theme_style_sheets_[ThemeIndex(theme)];
   QString css = custom.isEmpty() ? LoadDefaultCss(theme) : custom;
-  const QString& append = theme_style_sheet_appends_[ThemeIndex(theme)];
-  if (append.isEmpty()) {
-    return css;
+  // Document fonts come after the host's append layer: they are the
+  // viewer's explicit choice and must win over any stylesheet default.
+  for (const QString& layer : {theme_style_sheet_appends_[ThemeIndex(theme)],
+                               MarkdownFontsCss(fonts_)}) {
+    if (layer.isEmpty()) {
+      continue;
+    }
+    if (!css.isEmpty() && !css.endsWith(QLatin1Char('\n'))) {
+      css += QLatin1Char('\n');
+    }
+    css += layer;
   }
-  if (!css.isEmpty() && !css.endsWith(QLatin1Char('\n'))) {
-    css += QLatin1Char('\n');
-  }
-  css += append;
   return css;
 }
 
@@ -1396,6 +1431,8 @@ void MarkdownView::StartRender(quint64 request_id) {
       break;
   }
   options.formula_color = ToMdColor(formula_color);
+  options.body_font = ToMdBodyFont(fonts_);
+  const QString font_key = BodyFontKey(options.body_font);
 
   MarkdownRenderContextState& state =
       MarkdownRenderContextAccess::State(*context_);
@@ -1440,11 +1477,11 @@ void MarkdownView::StartRender(quint64 request_id) {
   // The core job owns its own coordinator thread; this thread only waits and
   // rasterizes SVG assets (QImage work is safe off the GUI thread).
   std::thread([self, request_id, job, theme, formula_color, formula_backend,
-               mermaid_backend, formula_config, mermaid_config]() {
+               mermaid_backend, formula_config, mermaid_config, font_key]() {
     auto result = std::make_shared<MdHtmlResult>(job->Wait());
     auto prepared = std::make_shared<MdViewCorePrepared>();
     PrepareCoreAssets(*result, theme, formula_color, formula_backend,
-                      mermaid_backend, formula_config, mermaid_config,
+                      mermaid_backend, formula_config, mermaid_config, font_key,
                       prepared.get());
     if (self.isNull()) {
       return;

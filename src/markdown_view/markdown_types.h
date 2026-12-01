@@ -126,6 +126,27 @@ enum class MarkdownFormulaBackend {
   kQuickjs = 2,
 };
 
+// Document fonts chosen by the host. An empty family or a size of 0 keeps
+// the theme's default for that field. Text applies to the body (headings
+// scale from it) and also sets diagram labels and formula size; code
+// applies to code blocks, and its family to inline code too.
+struct MarkdownFonts {
+  QString text_family;
+  int text_size_px = 0;
+  QString code_family;
+  int code_size_px = 0;
+
+  bool operator==(const MarkdownFonts& other) const {
+    return text_family == other.text_family &&
+           text_size_px == other.text_size_px &&
+           code_family == other.code_family &&
+           code_size_px == other.code_size_px;
+  }
+  bool operator!=(const MarkdownFonts& other) const {
+    return !(*this == other);
+  }
+};
+
 struct MarkdownRenderOptions {
   bool code_line_numbers = false;
   MarkdownAdmonitionMode admonition_mode = MarkdownAdmonitionMode::kMpe;

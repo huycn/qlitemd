@@ -24,6 +24,8 @@ set(TARGET_SRCS
     qt_md_font_metrics.h
     svg_rasterizer.cpp
     svg_rasterizer.h
+    markdown_fonts.cpp
+    markdown_fonts.h
     markdown_to_html.cpp
     markdown_to_html.h
     markdown_view.cpp

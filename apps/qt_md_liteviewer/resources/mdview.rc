@@ -1,0 +1,3 @@
+// Windows executable icon (Explorer, taskbar before Qt sets its own).
+// Generated from icons/mdview.svg.
+IDI_ICON1 ICON "mdview.ico"

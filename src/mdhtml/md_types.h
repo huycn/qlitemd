@@ -36,6 +36,40 @@ struct MdColor {
   uint8_t a = 255;
 };
 
+// Body text defaults. resources/themes/*.css repeats them for the HTML;
+// keep both in sync.
+inline constexpr int kMdDefaultBodyFontPx = 15;
+inline constexpr char kMdDefaultBodyFontFamily[] =
+    "\"Segoe UI\", \"Noto Sans\", Helvetica, Arial, \"Liberation Sans\", "
+    "sans-serif";
+
+// The document's body text. Diagram labels take its family and size, and
+// formulas are sized from it, so they sit in the prose instead of standing
+// out from it.
+struct MdBodyFont {
+  // CSS font-family list; empty selects kMdDefaultBodyFontFamily.
+  std::string family;
+  int size_px = kMdDefaultBodyFontPx;
+
+  bool operator==(const MdBodyFont& other) const {
+    return family == other.family && size_px == other.size_px;
+  }
+  bool operator!=(const MdBodyFont& other) const { return !(*this == other); }
+};
+
+// The font-family list a body font stands for, defaults applied.
+inline std::string MdBodyFontFamily(const MdBodyFont& font) {
+  return font.family.empty() ? std::string(kMdDefaultBodyFontFamily)
+                             : font.family;
+}
+
+// TeX fonts look small next to text at the same em (KaTeX draws math at
+// 1.21em), so formulas keep the 16:15 ratio they had to the 15px default.
+inline double MdFormulaEmPx(int body_px) {
+  return static_cast<double>(body_px > 0 ? body_px : kMdDefaultBodyFontPx) *
+         16.0 / 15.0;
+}
+
 struct MdHeading {
   int level = 0;
   std::string text;

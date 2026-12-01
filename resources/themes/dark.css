@@ -1,24 +1,29 @@
 /* Markdown 预览的 Dark 主题。配色对齐 GitHub Dark：
-   正文 #e6edf3，背景 #0d1117，代码块 #161b22。结构与 light.css 一致，
+   正文 #c9d1d9，背景 #0d1117，代码块 #161b22。结构与 light.css 一致，
    只改颜色；类名契约见 code_highlighter.h 与 highlight_entry.js */
 
 html { background-color: #0d1117; }
 
 body {
   background-color: #0d1117;
-  font-family: "MiSans", "Microsoft YaHei", "Segoe UI", sans-serif;
+  /* Browser-style stacks for Latin text; Qt falls back per glyph for CJK.
+     The same list and size are kMdDefaultBodyFontFamily/Px in
+     src/mdhtml/md_types.h (diagram labels and formulas follow them), and
+     MarkdownFontsCss overrides both from host settings. */
+  font-family: "Segoe UI", "Noto Sans", Helvetica, Arial, "Liberation Sans",
+    sans-serif;
   font-size: 15px;
   line-height: 1.7;
-  color: #e6edf3;
+  color: #c9d1d9;
   margin: 0;
 }
 
-/* 阅读列：限宽居中 + 内边距。挂在 div 上而不是 body——qlitehtml 里 body
-   尺寸恒等于视口，body 上的限宽与自动边距不可靠 */
+/* Page padding. The text uses the full width of the view; hosts that want
+   a reading column cap it here (.md-page { max-width: ...; margin: 0 auto }).
+   It sits on a div, not body: in qlitehtml body is always the viewport
+   size, so max-width and auto margins on body do not work. */
 .md-page {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 24px 48px;
+  padding: 16px 24px;
 }
 
 h1 { font-size: 1.867em; border-bottom: 1px solid #30363d; padding-bottom: 6px; }
@@ -29,12 +34,57 @@ h4, h5, h6 { font-size: 1.067em; }
 p { margin: 12px 0; }
 ul, ol { margin: 12px 0; padding-left: 24px; }
 
+/* md4c's checkbox <input> is rewritten into this span (md_task_list.cpp),
+   since litehtml paints no form controls. The negative left margin puts the
+   box where the bullet would be, like GitHub. */
+li.task-list-item { list-style-type: none; }
+.task-list-item-checkbox {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  line-height: 14px;
+  margin: 0 6px 0 -20px;
+  border: 1px solid #6e7681;
+  border-radius: 3px;
+  vertical-align: middle;
+  text-align: center;
+  font-size: 11px;
+  font-weight: bold;
+}
+/* Translucent tints keep the boxes quiet on any background (zebra rows,
+   admonitions) instead of a solid accent fill. */
+.task-list-item-checkbox.checked {
+  background: rgba(56, 139, 253, 0.15);
+  border-color: rgba(56, 139, 253, 0.55);
+  color: #58a6ff;
+}
+.task-list-item-checkbox.partial {
+  background: rgba(210, 153, 34, 0.15);
+  border-color: rgba(210, 153, 34, 0.55);
+  color: #d29922;
+}
+/* [-] dropped: an empty box drawn faint, like a disabled checkbox, and the
+   item's text struck through and muted (nested items under it inherit
+   both). */
+.task-list-item-checkbox.dropped {
+  background: rgba(139, 148, 158, 0.2);
+  border-color: rgba(139, 148, 158, 0.3);
+}
+li.task-list-item.dropped {
+  color: #8b949e;
+  text-decoration: line-through;
+}
+
 code {
   background: #2d333b;
   padding: 1px 4px;
   border-radius: 3px;
-  font-family: Consolas, "Courier New", monospace;
-  color: #e6edf3;
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono",
+    "DejaVu Sans Mono", monospace;
+  /* Monospace looks larger than body text at the same size; 0.9em keeps
+     inline code in step with prose (and with 13px code blocks at 14px). */
+  font-size: 0.9em;
+  color: #c9d1d9;
 }
 
 pre {
@@ -49,10 +99,11 @@ pre {
 pre code {
   background: transparent;
   padding: 0;
-  font-family: Consolas, "Courier New", monospace;
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono",
+    "DejaVu Sans Mono", monospace;
   font-size: 13px;
   line-height: 20px;
-  color: #e6edf3;
+  color: #c9d1d9;
   white-space: pre-wrap;
   word-wrap: break-word;
 }
@@ -98,7 +149,7 @@ section.footnotes {
   margin-top: 24px;
   border-top: 1px solid #30363d;
   padding-top: 12px;
-  font-size: 13px;
+  font-size: 0.867em;
   color: #9198a1;
 }
 
@@ -107,9 +158,15 @@ section.footnotes li { margin: 4px 0; }
 .footnote-backref { text-decoration: none; margin-left: 4px; }
 sup { font-size: 75%; line-height: 0; }
 
-table { border-collapse: collapse; margin: 10px 0; }
+/* litehtml's default stylesheet resets tables to font-size: medium (16px,
+   a browser quirks-mode rule); inherit the body size like standard mode. */
+table { border-collapse: collapse; margin: 10px 0; font-size: inherit; }
 th, td { border: 1px solid #3d444d; padding: 6px 10px; }
 th { background: #161b22; }
+
+/* Zebra rows count within tbody, so the header row never shifts parity.
+   Painted on cells: litehtml does not paint <tr> backgrounds reliably. */
+tbody tr:nth-child(2n) td { background: #151b23; }
 
 img { max-width: 100%; }
 hr { border: 0; border-top: 1px solid #30363d; margin: 16px 0; }
@@ -131,14 +188,17 @@ a { color: #4493f8; }
   color: #9198a1;
   line-height: 20px;
 }
-.code-lang { font-family: Consolas, "Courier New", monospace; }
+.code-lang {
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono",
+    "DejaVu Sans Mono", monospace;
+}
 a.copy-btn {
   float: right;
   padding: 1px 10px;
   background: #21262d;
   border: 1px solid #3d444d;
   border-radius: 4px;
-  color: #e6edf3;
+  color: #c9d1d9;
   text-decoration: none;
   font-size: 12px;
   line-height: 18px;
@@ -159,10 +219,11 @@ a.copy-btn {
   border: none;
   padding: 0;
   vertical-align: top;
-  font-family: Consolas, "Courier New", monospace;
+  font-family: "SF Mono", Menlo, Consolas, "Liberation Mono",
+    "DejaVu Sans Mono", monospace;
   font-size: 13px;
   line-height: 20px;
-  color: #e6edf3;
+  color: #c9d1d9;
 }
 .md-code .md-code-ln {
   width: 1%;
@@ -202,7 +263,7 @@ img.mermaid { max-width: 100%; height: auto; }
 .tag { color: #7ee787; }
 .sel { color: #79c0ff; }
 .sym { color: #ffa657; }
-.op  { color: #e6edf3; }
+.op  { color: #c9d1d9; }
 
 /* MPE Callout（暗色） */
 .callout {

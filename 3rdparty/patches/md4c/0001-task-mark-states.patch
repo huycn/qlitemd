@@ -1,0 +1,35 @@
+diff --git a/src/md4c-html.c b/src/md4c-html.c
+index d1e1c7c..664a054 100644
+--- a/src/md4c-html.c
++++ b/src/md4c-html.c
+@@ -284,8 +284,15 @@ static void
+ render_open_li_block(MD_HTML* r, const MD_BLOCK_LI_DETAIL* det)
+ {
+     if(det->is_task) {
+-        RENDER_VERBATIM(r, "<li class=\"task-list-item\">"
+-                          "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled");
++        /* qlitemd: [~] marks a partly done task, [-] a dropped one. The
++         * state goes on the item too, so a theme can style its text. */
++        const char* state = (det->task_mark == '~') ? " partial"
++                          : (det->task_mark == '-') ? " dropped" : "";
++        RENDER_VERBATIM(r, "<li class=\"task-list-item");
++        RENDER_VERBATIM(r, state);
++        RENDER_VERBATIM(r, "\"><input type=\"checkbox\" class=\"task-list-item-checkbox");
++        RENDER_VERBATIM(r, state);
++        RENDER_VERBATIM(r, "\" disabled");
+         if(r->flags & MD_HTML_FLAG_XHTML) RENDER_VERBATIM(r, "=\"true\"");
+         if(det->task_mark == 'x' || det->task_mark == 'X') {
+             RENDER_VERBATIM(r, " checked");
+diff --git a/src/md4c.c b/src/md4c.c
+index e9f87ba..1215ea8 100644
+--- a/src/md4c.c
++++ b/src/md4c.c
+@@ -7004,7 +7004,7 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
+             while(tmp < ctx->size  &&  tmp < off + 3  &&  ISBLANK(tmp))
+                 tmp++;
+             if(tmp + 2 < ctx->size  &&  CH(tmp) == _T('[')  &&
+-               ISANYOF(tmp+1, _T("xX "))  &&  CH(tmp+2) == _T(']')  &&
++               ISANYOF(tmp+1, _T("xX ~-"))  /* qlitemd: [~] partial, [-] dropped */  &&  CH(tmp+2) == _T(']')  &&
+                (tmp + 3 == ctx->size  ||  ISBLANK(tmp+3)  ||  ISNEWLINE(tmp+3)))
+             {
+                 MD_CONTAINER* task_container = (n_children > 0 ? &ctx->containers[ctx->n_containers-1] : &container);

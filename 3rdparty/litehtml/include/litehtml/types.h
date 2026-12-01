@@ -198,12 +198,17 @@ namespace litehtml
 			x = y = width = height = 0;
 		}
 
+		// Rounds the edges, not the size: boxes that touch before rounding
+		// (adjacent table cells, collapsed borders) still touch after it.
+		// Rounding x and width separately could open a 1px gap or overlap.
 		void round()
 		{
+			const pixel_t x1 = std::round(x + width);
+			const pixel_t y1 = std::round(y + height);
 			x = std::round(x);
 			y = std::round(y);
-			width = std::round(width);
-			height = std::round(height);
+			width = x1 - x;
+			height = y1 - y;
 		}
 
 		void operator=(const size& sz)

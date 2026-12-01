@@ -1,0 +1,10 @@
+@echo off
+setlocal
+
+rem Development launcher for mdview: puts the Qt kit it was built with on
+rem PATH. Unlike run_app.bat it stays in the current directory, so relative
+rem file arguments work.
+set "PATH=@QT_BIN_DIR@;%PATH%"
+set "QT_PLUGIN_PATH=@QT_PLUGINS_DIR@"
+
+"%~dp0mdview.exe" %*

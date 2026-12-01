@@ -49,19 +49,34 @@ if(WIN32)
         list(APPEND _qlitemd_native_libraries qlitemd::merman)
     endif()
 else()
+    # The prebuilt .so files have no SONAME; NO_SONAME links them as
+    # -l<name> so consumers record "libratex_ffi.so", not this install's
+    # absolute path, and find it through their own RPATH.
     find_library(QLITEMD_RATEX_LIBRARY
         NAMES ratex_ffi
         PATHS "${_qlitemd_libdir}"
         NO_DEFAULT_PATH)
     if(QLITEMD_RATEX_LIBRARY)
-        list(APPEND _qlitemd_native_libraries ${QLITEMD_RATEX_LIBRARY})
+        if(NOT TARGET qlitemd::ratex)
+            add_library(qlitemd::ratex SHARED IMPORTED)
+            set_target_properties(qlitemd::ratex PROPERTIES
+                IMPORTED_LOCATION "${QLITEMD_RATEX_LIBRARY}"
+                IMPORTED_NO_SONAME TRUE)
+        endif()
+        list(APPEND _qlitemd_native_libraries qlitemd::ratex)
     endif()
     find_library(QLITEMD_MERMAN_LIBRARY
         NAMES merman_ffi
         PATHS "${_qlitemd_libdir}"
         NO_DEFAULT_PATH)
     if(QLITEMD_MERMAN_LIBRARY)
-        list(APPEND _qlitemd_native_libraries ${QLITEMD_MERMAN_LIBRARY})
+        if(NOT TARGET qlitemd::merman)
+            add_library(qlitemd::merman SHARED IMPORTED)
+            set_target_properties(qlitemd::merman PROPERTIES
+                IMPORTED_LOCATION "${QLITEMD_MERMAN_LIBRARY}"
+                IMPORTED_NO_SONAME TRUE)
+        endif()
+        list(APPEND _qlitemd_native_libraries qlitemd::merman)
     endif()
 endif()
 

@@ -12,7 +12,7 @@ QuickJS 中完成；QuickJS 同时负责运行 MathJax 与 mermaid.js；公式�
 [![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#构建要求)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#构建要求)
 
-[English](README.md) · [应用](apps/qt_md_viewer) · [文档](docs/)
+[English](README.md) · [应用](apps/qt_md_viewer) · [mdview](#轻量查看器-mdview) · [文档](docs/)
 
 ![qlitemd qt_md_viewer 截图](docs/images/screenshot.png)
 
@@ -203,14 +203,19 @@ cmake --build build-qt6
 ```
 
 Windows 构建会在 `build/bin/` 生成 `run_qt_md_viewer.bat`，脚本已设置
-`PATH` 与 `QT_PLUGIN_PATH`，可直接运行。
+`PATH` 与 `QT_PLUGIN_PATH`，可直接运行；轻量查看器对应
+`build/bin/run_mdview.bat`（不切换当前目录，相对路径参数照常可用）。
+Linux 下直接运行 `build/bin/mdview`。
 
 构建开关：
 
-- `QLITEMD_QT_MAJOR`：`5`（默认）或 `6`
+- `QLITEMD_QT_MAJOR`：`6` 或 `5`（默认：CMake 找得到 Qt 6 就用 Qt 6，
+  否则 Qt 5）
 - `QLITEMD_BUILD_QT_WIDGET`：构建 Qt 控件 `markdown_view`（默认 `ON`；
   纯核心构建设为 `OFF`）
 - `QLITEMD_BUILD_QT_MD_VIEWER`：构建 qt_md_viewer 应用（顶层默认 `ON`）
+- `QLITEMD_BUILD_QT_MD_LITEVIEWER`：构建轻量查看器 `mdview`（顶层默认
+  `ON`；`QLITEMD_CORE_ONLY` 或 `QLITEMD_BUILD_QT_WIDGET=OFF` 时强制 `OFF`）
 - `QLITEMD_BUILD_TESTS`：构建测试（顶层默认 `ON`）
 - `QLITEMD_INSTALL`：生成安装规则（顶层默认 `ON`；以
   `add_subdirectory` 嵌入时默认 `OFF`）
@@ -245,7 +250,9 @@ cmake --install build
 库及其静态依赖、公开核心头文件、许可证文件和 CMake package config；
 选择原生 Mermaid 后端时还会加入 `bin/merman_ffi.dll`。Windows 安装阶段会调用
 `windeployqt`，并拷贝项目内构建的 `FluentUI3Style.dll` 和
-`ExWidgets.dll`。
+`ExWidgets.dll`。`Runtime` 组件同时安装 `bin/mdview`（Windows 上同样调用
+`windeployqt`）。Linux 下原生后端安装到 `lib/`，已安装的程序通过基于
+`$ORIGIN` 的 RUNPATH 找到它们。
 
 消费方可以这样使用：
 
@@ -300,6 +307,41 @@ SDK 仍通过独立的 install 组件发布。
 渲染状态面板保持不变。它也是链接策略、设置持久化等宿主侧策略的参考
 实现。
 
+## 轻量查看器 mdview
+
+`apps/qt_md_liteviewer` 构建 `mdview`：一个窗口一篇文档的小型查看器，只依赖
+`qlitemd::markdown_view` 与 Qt Widgets（不用 FluentUI，也不用 QWindowKit），
+支持 Linux 与 Windows、Qt 5.12+ 与 Qt 6。
+
+```bash
+mdview [files...]          # 每个文件一个窗口；不给文件则重开上次的文档
+mdview --theme dark a.md   # auto | light | dark，只对本次运行生效
+mdview --new-instance a.md # 单独起一个进程，不交给正在运行的实例
+mdview --smoke a.md        # 渲染完即退出，0 表示成功（CI 用）
+mdview --screenshot out.png a.md
+```
+
+- 每个用户只有一个进程持有所有窗口，渲染服务、QuickJS 运行时和缓存只加载
+  一次（三篇文档时比三个独立进程省约 21% 内存）。再次运行 `mdview a.md`
+  会通过本地 socket 把文件交给已运行的实例后退出。socket 放在只有当前用户
+  可写的目录（Linux 为 `$XDG_RUNTIME_DIR`），两端都会核对对方是否为同一用户。
+- 在窗口内打开文件（文件 > 打开、最近打开、拖放、相对 `.md` 链接）会替换该
+  窗口的文档；`http(s)`/`mailto` 链接交给桌面浏览器。
+- 支持热重载、后退/前进（Alt+Left/Right）、缩放、查找栏（Ctrl+F、F3）、
+  标题大纲（Ctrl+Shift+O）、打印与导出 HTML，以及“视图”菜单里的代码行号、
+  公式、Mermaid、GitHub 风格提示块开关。
+- 视图 > 字体 可设置正文与代码的字体族和字号（默认沿用主题字体，正文 14px）。
+  公式与 Mermaid 标签跟随正文字号，Mermaid 标签使用正文字体族。修改会在所有
+  窗口实时预览，取消则恢复原来的字体。
+- 主题：视图 > 主题 可选自动、浅色、深色。自动模式跟随桌面：Linux 上先读
+  xdg-desktop-portal 的 `color-scheme` 偏好，因为 Qt 自身的平台主题可能与之
+  不一致（`kdeglobals` 未设置配色时 KDE 主题会报告浅色）；没有 portal 时依次
+  使用 Qt 的配色方案（Qt 6.5+）和调色板。GNOME 与平铺式合成器上请安装
+  `xdg-desktop-portal`（及 GTK 或 GNOME 后端），偏好才能被读到。窗口边框
+  与菜单跟随 Qt 平台主题，而不是文档主题。
+- 设置（主题、视图开关、字体、缩放、窗口布局、最近文件、上次的文档与滚动位置）
+  保存在用户的 `mdview` 配置文件中（Linux 为 `~/.config/qlitemd/mdview.conf`）。
+
 ## 目录结构
 
 - `src/mdhtml/`：零 Qt 核心库（`qlitemd_mdhtml`）
@@ -307,12 +349,14 @@ SDK 仍通过独立的 install 组件发布。
 - `resources/`：主题 CSS 与 QuickJS Mermaid/公式路径用的 JS 载荷，
   载荷许可证在 `resources/licenses/`
 - `apps/qt_md_viewer/`：FluentUI Markdown 查看器应用
+- `apps/qt_md_liteviewer/`：轻量查看器 `mdview`
 - `examples/qt_widget_minimal/`：add_subdirectory 消费冒烟示例
 - `examples/minimal/`：面向已安装 SDK 的零 Qt 控制台示例
 - `examples/avalonia_mdhtml/`：.NET 10/Avalonia 的 C ABI 验证程序
 - `tests/mdhtml/`：核心无头 GoogleTest 测试
 - `tests/markdown_view/`：Qt 控件无头 GoogleTest 测试
 - `tests/qt_md_viewer/`：应用层目录树/搜索/书签模块的无头测试
+- `tests/qt_md_liteviewer/`：`mdview` 的无头测试（纯逻辑、单实例、窗口）
 - `cmake/`：package config 模板与测试辅助
 - `scripts/`：发布打包辅助（Qt 源码 SDK），Inno Setup 脚本在
   `scripts/installer/`
@@ -326,7 +370,7 @@ SDK 仍通过独立的 install 组件发布。
 - 不下载远程图片；只支持本地文件和 `data:` URI。
 - PDF 导出按页面高度切分布局，超长元素可能被切在页缝上。
 - Linux 和 Qt 6 已有库/测试构建覆盖；`qt_md_viewer` 的 Linux 运行时和
-  界面验证仍未完成。
+  界面验证仍未完成。`mdview` 在 CI 中于 Linux 与 Windows 上构建并做冒烟测试。
 - 仓库不重新分发微软 Segoe Fluent Icons 字体；FluentUI 使用系统
   `Segoe Fluent Icons`，缺失时回退到 `Segoe MDL2 Assets`。两者都没有
   的机器会显示占位方框。
@@ -339,7 +383,7 @@ qlitemd 建立在这些开源项目之上，感谢它们的维护者和贡献者
 | --- | --- | --- | --- |
 | [litehtml](https://github.com/litehtml/litehtml) | 0.10（快照） | HTML/CSS 排版 | BSD-3-Clause |
 | [qlitehtml](https://github.com/qtproject/qlitehtml) | 1.0（快照） | Qt 控件桥接 | BSD-3-Clause |
-| [md4c](https://github.com/mity/md4c) | 0.6.0 | Markdown 解析 | MIT |
+| [md4c](https://github.com/mity/md4c) | 0.6.0（附 `[~]`/`[-]` 任务补丁）| Markdown 解析 | MIT |
 | [QuickJS](https://bellard.org/quickjs/) | 0.17.0 | JavaScript 运行时（MathJax / mermaid.js） | MIT |
 | [RaTeX](https://github.com/erweixin/RaTeX) | 0.1.15 | 原生 TeX 转 SVG | MIT |
 | [gumbo-parser](https://github.com/google/gumbo-parser) | 随 litehtml 内置 | HTML5 解析 | Apache-2.0 |

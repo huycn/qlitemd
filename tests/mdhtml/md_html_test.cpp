@@ -5,6 +5,7 @@
 
 #include "md_assembler.h"
 #include "md_parser.h"
+#include "md_task_list.h"
 #include "md_text.h"
 
 namespace {
@@ -55,7 +56,43 @@ TEST(MdHtmlTest, GfmTableAndTaskListSurvive) {
       "| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] done\n- [ ] todo\n", false);
   const std::string html = Assemble(parsed, ResolveNothing);
   EXPECT_NE(html.find("<table>"), std::string::npos);
-  EXPECT_NE(html.find("type=\"checkbox\""), std::string::npos);
+  // litehtml paints no <input>, so task markers become styled spans.
+  EXPECT_EQ(html.find("<input"), std::string::npos);
+  EXPECT_NE(html.find("<span class=\"task-list-item-checkbox checked\">"),
+            std::string::npos);
+  EXPECT_NE(html.find("<span class=\"task-list-item-checkbox\"></span>"),
+            std::string::npos);
+}
+
+TEST(MdHtmlTest, TildeTaskMarkIsPartial) {
+  const MdParseResult parsed = ParseMarkdown("- [~] half done\n", false);
+  const std::string html = Assemble(parsed, ResolveNothing);
+  EXPECT_NE(html.find("<li class=\"task-list-item partial\">"),
+            std::string::npos);
+  EXPECT_NE(html.find("<span class=\"task-list-item-checkbox partial\">"),
+            std::string::npos);
+  EXPECT_EQ(html.find("[~]"), std::string::npos);
+}
+
+TEST(MdHtmlTest, DashTaskMarkIsDropped) {
+  const MdParseResult parsed =
+      ParseMarkdown("- [-] not doing this\n- [x] done\n", false);
+  const std::string html = Assemble(parsed, ResolveNothing);
+  EXPECT_NE(html.find("<li class=\"task-list-item dropped\">"),
+            std::string::npos);
+  EXPECT_NE(html.find("<span class=\"task-list-item-checkbox dropped\">"),
+            std::string::npos);
+  EXPECT_EQ(html.find("[-]"), std::string::npos);
+  // Other marks keep the plain item class.
+  EXPECT_NE(html.find("<li class=\"task-list-item\">"), std::string::npos);
+}
+
+TEST(MdHtmlTest, TaskListRewriteLeavesOtherInputsAlone) {
+  const std::string raw =
+      "<input type=\"checkbox\" class=\"task-list-item-checkbox\" "
+      "name=\"x\">";
+  EXPECT_EQ(ApplyTaskListCheckboxes(raw), raw);
+  EXPECT_EQ(ApplyTaskListCheckboxes("plain"), "plain");
 }
 
 TEST(MdHtmlTest, GithubAdmonitionGetsClassAndTitle) {

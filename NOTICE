@@ -8,7 +8,7 @@ components. Their licenses remain in effect for those components.
 - qlitehtml: BSD-3-Clause
 - litehtml: BSD-3-Clause
 - gumbo-parser: Apache-2.0 (bundled with litehtml)
-- md4c: MIT
+- md4c: MIT (local [~]/[-] task-mark patch in 3rdparty/patches/md4c)
 - quickjs-ng: MIT (source under 3rdparty/quickjs-ng; built when the
   QuickJS formula or Mermaid backend is selected)
 - QWindowKit: Apache-2.0

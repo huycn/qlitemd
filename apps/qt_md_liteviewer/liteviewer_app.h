@@ -5,12 +5,15 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
+#include <QtGlobal>
 
+#include "liteviewer_settings.h"
 #include "markdown_types.h"
 #include "recent_files.h"
 #include "theme_follower.h"
 
 class LiteViewerWindow;
+class QTimer;
 struct HandoffMessage;
 
 // Owns every top-level window of the process and the state they share. All
@@ -20,8 +23,7 @@ class LiteViewerApp : public QObject {
   Q_OBJECT
 
  public:
-  // Loads the recent-files list (dropping missing files) and the theme mode
-  // from QSettings.
+  // Loads every setting; recent files that no longer exist are dropped.
   explicit LiteViewerApp(QObject* parent = nullptr);
   ~LiteViewerApp() override;
 
@@ -30,6 +32,10 @@ class LiteViewerApp : public QObject {
   // Opens one window per path; with no paths, opens one welcome window.
   // Returns the windows it created, in the order of |paths|.
   QList<LiteViewerWindow*> OpenPaths(const QStringList& paths);
+  // Startup of the main instance: |paths| when given; otherwise the last
+  // document at its last scroll position (if enabled and still readable);
+  // otherwise one welcome window.
+  QList<LiteViewerWindow*> OpenStartup(const QStringList& paths);
   // Opens the files of another launch and brings the last new window to
   // the front.
   QList<LiteViewerWindow*> OpenHandoff(const HandoffMessage& message);
@@ -45,6 +51,15 @@ class LiteViewerApp : public QObject {
   // What the windows show now: |theme_mode| resolved against the desktop.
   MarkdownTheme current_theme() const;
 
+  // View menu switches: every window, now and later; saved.
+  void SetViewOptions(const ViewOptions& options);
+  const ViewOptions& view_options() const { return view_options_; }
+  void SetReopenLastFile(bool enabled);
+
+  LiteViewerSettings& settings() { return settings_; }
+  // Writes the pending window layout and settings now (also on exit).
+  void SaveNow();
+
  private:
   // |cascade_from| null means the active window, else the newest one.
   LiteViewerWindow* CreateWindow(LiteViewerWindow* cascade_from);
@@ -52,12 +67,21 @@ class LiteViewerApp : public QObject {
   static void Activate(LiteViewerWindow* window,
                        const QString& activation_token);
   void LoadRecentFiles();
-  void SaveRecentFiles() const;
-  void LoadThemeMode();
+  void SaveRecentFiles();
   void ApplyTheme();
+  void ConnectWindow(LiteViewerWindow* window);
+  void OnWindowClosing(LiteViewerWindow* window);
+  void SaveLayoutOf(LiteViewerWindow* window);
 
   QList<QPointer<LiteViewerWindow>> windows_;
+  LiteViewerSettings settings_;
   RecentFiles recent_files_;
+  ViewOptions view_options_;
+  // Most recently active window; its document is the one to reopen.
+  QPointer<LiteViewerWindow> last_active_;
+  // Window whose layout changed; saved once moves and resizes settle.
+  QPointer<LiteViewerWindow> layout_source_;
+  QTimer* layout_timer_ = nullptr;
   ThemeFollower* theme_follower_ = nullptr;
   ThemeMode theme_mode_ = ThemeMode::kAuto;
 };

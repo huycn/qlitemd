@@ -12,17 +12,22 @@
 #include <QDropEvent>
 #include <QEvent>
 #include <QFile>
+#include <QFontComboBox>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPrinter>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
@@ -31,11 +36,24 @@
 
 #include "document_files.h"
 #include "find_bar.h"
+#include "fonts_dialog.h"
 #include "handoff_message.h"
 #include "liteviewer_window.h"
+#include "markdown_fonts.h"
 #include "markdown_view.h"
 #include "outline_dock.h"
+#include "svg_icons.h"
 #include "theme_follower.h"
+
+// Every test starts from empty settings: zoom, layout, view options and the
+// last document would otherwise leak from one test into the next.
+class ClearSettingsListener : public ::testing::EmptyTestEventListener {
+  void OnTestStart(const ::testing::TestInfo&) override {
+    QSettings settings;
+    settings.clear();
+    settings.sync();
+  }
+};
 
 int main(int argc, char** argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -51,6 +69,8 @@ int main(int argc, char** argv) {
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                      settings_dir.path());
   ::testing::InitGoogleTest(&argc, argv);
+  ::testing::UnitTest::GetInstance()->listeners().Append(
+      new ClearSettingsListener);
   return RUN_ALL_TESTS();
 }
 
@@ -739,4 +759,423 @@ TEST(FindBar, EscapeClosesTheBar) {
   ASSERT_TRUE(window->find_bar()->isVisible());
   QTest::keyClick(FindEdit(window), Qt::Key_Escape);
   EXPECT_FALSE(window->find_bar()->isVisible());
+}
+
+TEST(Settings, ViewOptionsApplyToEveryWindowAndAreSaved) {
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* first = liteviewer.NewWindow();
+    LiteViewerWindow* second = liteviewer.NewWindow();
+    TriggerAction(first, QStringLiteral("liteviewer_line_numbers_action"));
+    TriggerAction(first, QStringLiteral("liteviewer_mermaid_action"));
+    EXPECT_TRUE(second->view()->code_line_numbers());
+    EXPECT_FALSE(second->view()->mermaid_rendering_enabled());
+    EXPECT_TRUE(second->view_options().code_line_numbers);
+  }
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  EXPECT_TRUE(window->view()->code_line_numbers());
+  EXPECT_FALSE(window->view()->mermaid_rendering_enabled());
+  EXPECT_TRUE(window->view()->formula_rendering_enabled());
+  EXPECT_EQ(window->view()->admonition_mode(), MarkdownAdmonitionMode::kMpe);
+  TriggerAction(window, QStringLiteral("liteviewer_github_admonitions_action"));
+  EXPECT_EQ(window->view()->admonition_mode(), MarkdownAdmonitionMode::kGithub);
+}
+
+namespace {
+
+// Opens View > Fonts in |window| and runs |drive| on the modal dialog from
+// inside its event loop; |drive| must close the dialog.
+void WithFontsDialog(LiteViewerWindow* window,
+                     const std::function<void(FontsDialog*)>& drive) {
+  bool driven = false;
+  QTimer::singleShot(0, window, [&] {
+    auto* dialog =
+        qobject_cast<FontsDialog*>(QApplication::activeModalWidget());
+    ASSERT_NE(dialog, nullptr);
+    driven = true;
+    drive(dialog);
+  });
+  TriggerAction(window, QStringLiteral("liteviewer_fonts_action"));
+  EXPECT_TRUE(driven);
+}
+
+}  // namespace
+
+TEST(Settings, FontsDialogPreviewsEverywhereAndCancelRestores) {
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* first = liteviewer.NewWindow();
+  LiteViewerWindow* second = liteviewer.NewWindow();
+  WithFontsDialog(first, [&](FontsDialog* dialog) {
+    dialog->text_size_box()->setValue(21);
+    // Previewed in every window while the dialog is still open.
+    EXPECT_EQ(second->view()->document_fonts().text_size_px, 21);
+    // Untouched fields stay at the default.
+    EXPECT_TRUE(dialog->fonts().text_family.isEmpty());
+    EXPECT_EQ(dialog->fonts().code_size_px, 0);
+    dialog->reject();
+  });
+  EXPECT_EQ(first->view()->document_fonts().text_size_px,
+            kLiteViewerTextSizePx);
+  EXPECT_EQ(second->view()->document_fonts().text_size_px,
+            kLiteViewerTextSizePx);
+  EXPECT_EQ(liteviewer.view_options().fonts, MarkdownFonts());
+}
+
+// The row labels are mnemonics for the font boxes, not literal '&' text.
+TEST(Settings, FontsDialogLabelsHaveBuddies) {
+  FontsDialog dialog{MarkdownFonts(), MarkdownFonts()};
+  for (const auto& [name, buddy] :
+       {std::make_pair(QStringLiteral("liteviewer_text_font_label"),
+                       static_cast<QWidget*>(dialog.text_family_box())),
+        std::make_pair(QStringLiteral("liteviewer_code_font_label"),
+                       static_cast<QWidget*>(dialog.code_family_box()))}) {
+    auto* label = dialog.findChild<QLabel*>(name);
+    ASSERT_NE(label, nullptr) << name.toStdString();
+    EXPECT_EQ(label->buddy(), buddy) << name.toStdString();
+  }
+}
+
+TEST(Settings, FontsDialogOkIsSavedAndRestoreDefaultsClears) {
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = liteviewer.NewWindow();
+    WithFontsDialog(window, [](FontsDialog* dialog) {
+      dialog->code_size_box()->setValue(16);
+      dialog->accept();
+    });
+    EXPECT_EQ(window->view()->document_fonts().code_size_px, 16);
+  }
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  EXPECT_EQ(window->view()->document_fonts().code_size_px, 16);
+  WithFontsDialog(window, [](FontsDialog* dialog) {
+    EXPECT_EQ(dialog->code_size_box()->value(), 16);
+    // An unset text size shows mdview's default, not the library's.
+    EXPECT_EQ(dialog->text_size_box()->value(), kLiteViewerTextSizePx);
+    dialog->ResetToDefaults();
+    EXPECT_EQ(dialog->code_size_box()->value(), kMarkdownDefaultCodeSizePx);
+    dialog->accept();
+  });
+  EXPECT_EQ(window->view()->document_fonts(),
+            LiteViewerDocumentFonts(MarkdownFonts()));
+  EXPECT_EQ(liteviewer.view_options().fonts, MarkdownFonts());
+}
+
+TEST(Settings, LastZoomIsUsedByNewWindows) {
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = liteviewer.NewWindow();
+    TriggerAction(window, QStringLiteral("liteviewer_zoom_in_action"));
+    EXPECT_GT(liteviewer.NewWindow()->view()->zoom(), 1.0);
+  }
+  LiteViewerApp liteviewer;
+  EXPECT_GT(liteviewer.NewWindow()->view()->zoom(), 1.0);
+}
+
+TEST(Settings, ReopensTheLastDocumentAtItsScrollPosition) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  int scroll = 0;
+  QString path;
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = OpenReadingDocument(&liteviewer, dir);
+    ASSERT_NE(window, nullptr);
+    path = window->view()->current_file();
+    window->view()->SetScrollPosition(300);
+    scroll = window->view()->ScrollPosition();
+    ASSERT_GT(scroll, 0);
+    window->close();
+  }
+  LiteViewerApp liteviewer;
+  const QList<LiteViewerWindow*> opened = liteviewer.OpenStartup({});
+  ASSERT_EQ(opened.size(), 1);
+  ASSERT_TRUE(WaitForDocuments(opened));
+  EXPECT_EQ(opened.first()->view()->current_file(), path);
+  EXPECT_EQ(opened.first()->view()->ScrollPosition(), scroll);
+}
+
+TEST(Settings, StartupShowsWelcomeWhenReopenIsOffOrTheFileIsGone) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = WriteFile(dir, QStringLiteral("a.md"), "# A\n");
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = liteviewer.NewWindow();
+    ASSERT_TRUE(OpenAndWait(window, path));
+    TriggerAction(window, QStringLiteral("liteviewer_reopen_action"));
+    window->close();
+  }
+  {
+    LiteViewerApp liteviewer;
+    const QList<LiteViewerWindow*> opened = liteviewer.OpenStartup({});
+    ASSERT_EQ(opened.size(), 1);
+    EXPECT_TRUE(opened.first()->view()->pending_file().isEmpty());
+    EXPECT_FALSE(opened.first()->view()->has_document());
+    // Turn it back on; the file then decides.
+    TriggerAction(opened.first(), QStringLiteral("liteviewer_reopen_action"));
+  }
+  QFile::remove(path);
+  LiteViewerApp liteviewer;
+  const QList<LiteViewerWindow*> opened = liteviewer.OpenStartup({});
+  ASSERT_EQ(opened.size(), 1);
+  EXPECT_TRUE(opened.first()->view()->pending_file().isEmpty());
+}
+
+TEST(Settings, StartupWithPathsIgnoresTheLastDocument) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString last = WriteFile(dir, QStringLiteral("last.md"), "# L\n");
+  const QString given = WriteFile(dir, QStringLiteral("given.md"), "# G\n");
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = liteviewer.NewWindow();
+    ASSERT_TRUE(OpenAndWait(window, last));
+    window->close();
+  }
+  LiteViewerApp liteviewer;
+  const QList<LiteViewerWindow*> opened = liteviewer.OpenStartup({given});
+  ASSERT_EQ(opened.size(), 1);
+  ASSERT_TRUE(WaitForDocuments(opened));
+  EXPECT_EQ(opened.first()->view()->current_file(), given);
+}
+
+TEST(Settings, LayoutOfTheLastArrangedWindowIsRestored) {
+  {
+    LiteViewerApp liteviewer;
+    LiteViewerWindow* window = liteviewer.NewWindow();
+    window->resize(640, 480);
+    TriggerAction(window, QStringLiteral("liteviewer_outline_action"));
+    ASSERT_TRUE(window->outline_dock()->isVisible());
+    // Closing hides the dock; that must not be saved as "outline hidden".
+    window->close();
+  }
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  EXPECT_EQ(window->size(), QSize(640, 480));
+  EXPECT_TRUE(window->outline_dock()->isVisible());
+}
+
+TEST(Output, ExportHtmlWritesTheDocument) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = OpenReadingDocument(&liteviewer, dir);
+  ASSERT_NE(window, nullptr);
+  const QString target = dir.filePath(QStringLiteral("out/reading.html"));
+  QDir().mkpath(dir.filePath(QStringLiteral("out")));
+  ASSERT_TRUE(window->ExportHtmlTo(target));
+  QFile html(target);
+  ASSERT_TRUE(html.open(QIODevice::ReadOnly));
+  const QByteArray content = html.readAll();
+  EXPECT_TRUE(content.contains("Delta"));
+  EXPECT_TRUE(StatusText(window).contains(QStringLiteral("Exported")));
+}
+
+TEST(Output, PrintToPdfAndDisabledWithoutADocument) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* empty = liteviewer.NewWindow();
+  EXPECT_FALSE(
+      empty->findChild<QAction*>(QStringLiteral("liteviewer_print_action"))
+          ->isEnabled());
+  EXPECT_FALSE(
+      empty->findChild<QAction*>(QStringLiteral("liteviewer_export_action"))
+          ->isEnabled());
+  QPrinter unused;
+  EXPECT_FALSE(empty->PrintTo(&unused));
+  EXPECT_FALSE(empty->ExportHtmlTo(dir.filePath(QStringLiteral("x.html"))));
+
+  LiteViewerWindow* window = OpenReadingDocument(&liteviewer, dir);
+  ASSERT_NE(window, nullptr);
+  EXPECT_TRUE(
+      window->findChild<QAction*>(QStringLiteral("liteviewer_print_action"))
+          ->isEnabled());
+  QPrinter printer(QPrinter::HighResolution);
+  printer.setOutputFormat(QPrinter::PdfFormat);
+  const QString pdf = dir.filePath(QStringLiteral("reading.pdf"));
+  printer.setOutputFileName(pdf);
+  ASSERT_TRUE(window->PrintTo(&printer));
+  QFile file(pdf);
+  ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+  EXPECT_TRUE(file.read(4) == "%PDF");
+  EXPECT_GT(file.size(), 1000);
+}
+
+TEST(Settings, LastDocumentIsSavedWhenOpenedNotOnlyOnClose) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = WriteFile(dir, QStringLiteral("a.md"), "# A\n");
+  LiteViewerApp liteviewer;
+  ASSERT_TRUE(OpenAndWait(liteviewer.NewWindow(), path));
+  EXPECT_EQ(liteviewer.settings().last_document().path, path);
+}
+
+TEST(History, BackAndForwardAcrossFiles) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString first = WriteFile(dir, QStringLiteral("a.md"), "# Alpha\n");
+  const QString second =
+      WriteFile(dir, QStringLiteral("b.md"), "# Beta\n\n## Details\n");
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  ASSERT_TRUE(OpenAndWait(window, first));
+  const QAction* back =
+      window->findChild<QAction*>(QStringLiteral("liteviewer_back_action"));
+  const QAction* forward =
+      window->findChild<QAction*>(QStringLiteral("liteviewer_forward_action"));
+  ASSERT_NE(back, nullptr);
+  ASSERT_NE(forward, nullptr);
+  // Opening the first document is not a navigation away from anything.
+  EXPECT_FALSE(back->isEnabled());
+  EXPECT_FALSE(forward->isEnabled());
+
+  ASSERT_TRUE(RunAndWaitForRender(
+      window, [&] { window->OpenLink(QUrl::fromLocalFile(second)); }));
+  EXPECT_TRUE(back->isEnabled());
+
+  ASSERT_TRUE(RunAndWaitForRender(window, [&] {
+    TriggerAction(window, QStringLiteral("liteviewer_back_action"));
+  }));
+  EXPECT_EQ(window->view()->current_file(), first);
+  EXPECT_FALSE(back->isEnabled());
+  EXPECT_TRUE(forward->isEnabled());
+
+  ASSERT_TRUE(RunAndWaitForRender(window, [&] {
+    TriggerAction(window, QStringLiteral("liteviewer_forward_action"));
+  }));
+  EXPECT_EQ(window->view()->current_file(), second);
+  EXPECT_TRUE(back->isEnabled());
+  EXPECT_FALSE(forward->isEnabled());
+}
+
+TEST(History, OutlineJumpsCanBeUndone) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = OpenReadingDocument(&liteviewer, dir);
+  ASSERT_NE(window, nullptr);
+  QTreeWidget* tree = window->outline_dock()->tree();
+  emit tree->itemClicked(tree->topLevelItem(0)->child(1), 0);
+  const int at_delta = window->view()->ScrollPosition();
+  ASSERT_GT(at_delta, 0);
+
+  window->GoBack();
+  EXPECT_EQ(window->view()->ScrollPosition(), 0);
+  window->GoForward();
+  EXPECT_EQ(window->view()->ScrollPosition(), at_delta);
+}
+
+TEST(History, FailedOpenIsNotANavigation) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = WriteFile(dir, QStringLiteral("a.md"), "# A\n");
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  ASSERT_TRUE(OpenAndWait(window, path));
+  EXPECT_FALSE(
+      window->NavigateToFile(dir.filePath(QStringLiteral("missing.md"))));
+  EXPECT_FALSE(window->history().CanGoBack());
+}
+
+TEST(Polish, ToolbarActionsHaveIconsAndTintFollowsThePalette) {
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  const QToolBar* bar =
+      window->findChild<QToolBar*>(QStringLiteral("liteviewer_tool_bar"));
+  ASSERT_NE(bar, nullptr);
+  EXPECT_TRUE(bar->isVisible());
+  int with_icons = 0;
+  for (const QAction* action : bar->actions()) {
+    if (action->isSeparator()) {
+      continue;
+    }
+    EXPECT_FALSE(action->icon().isNull()) << action->objectName().toStdString();
+    ++with_icons;
+  }
+  EXPECT_EQ(with_icons, 7);
+
+  EXPECT_EQ(
+      TintSvg("<path stroke=\"currentColor\"/>", QColor(0x12, 0x34, 0x56)),
+      QByteArray("<path stroke=\"#123456\"/>"));
+  EXPECT_FALSE(AppIcon().isNull());
+  EXPECT_FALSE(AppIcon().pixmap(256, 256).isNull());
+}
+
+TEST(Polish, EveryWidgetAndActionHasAnObjectName) {
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  for (const QWidget* widget : window->findChildren<QWidget*>()) {
+    // Qt's own internals (menu bar extension, dock title buttons, line edit
+    // clear button, layouts) are not ours to name; ours are prefixed.
+    if (widget->objectName().startsWith(QLatin1String("qt_")) ||
+        widget->parentWidget() == nullptr) {
+      continue;
+    }
+    const QString cls = QString::fromLatin1(widget->metaObject()->className());
+    // The menu bar's overflow popup is an untitled QMenu Qt creates itself.
+    if (cls == QLatin1String("QMenu") && widget->windowTitle().isEmpty()) {
+      continue;
+    }
+    if (cls.startsWith(QLatin1String("Find")) ||
+        cls.startsWith(QLatin1String("Outline")) ||
+        cls.startsWith(QLatin1String("LiteViewer")) ||
+        cls == QLatin1String("MarkdownView") ||
+        cls == QLatin1String("QToolBar") || cls == QLatin1String("QMenu")) {
+      EXPECT_FALSE(widget->objectName().isEmpty())
+          << cls.toStdString()
+          << " parent=" << widget->parentWidget()->metaObject()->className()
+          << " title=" << widget->windowTitle().toStdString();
+    }
+  }
+}
+
+TEST(Polish, ThePageHasKeyboardFocusWhenTheWindowOpens) {
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  window->activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(window));
+  QWidget* focused = QApplication::focusWidget();
+  ASSERT_NE(focused, nullptr);
+  EXPECT_TRUE(window->view()->isAncestorOf(focused));
+}
+
+TEST(Polish, HelpMenuHasAbout) {
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  EXPECT_NE(
+      window->findChild<QAction*>(QStringLiteral("liteviewer_about_action")),
+      nullptr);
+  EXPECT_NE(
+      window->findChild<QAction*>(QStringLiteral("liteviewer_about_qt_action")),
+      nullptr);
+}
+
+// mdview's default text size is smaller than the library's, so the same
+// document lays out shorter than in a bare MarkdownView.
+TEST(Polish, BodyTextIsSmallerThanTheLibraryDefault) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  QByteArray text;
+  for (int i = 0; i < 60; ++i) {
+    text +=
+        "A paragraph of ordinary body text that wraps over a line or two "
+        "at this width, number " +
+        QByteArray::number(i) + ".\n\n";
+  }
+  const QString path = WriteFile(dir, QStringLiteral("body.md"), text);
+  LiteViewerApp liteviewer;
+  LiteViewerWindow* window = liteviewer.NewWindow();
+  ASSERT_TRUE(OpenAndWait(window, path));
+
+  MarkdownView plain;
+  plain.resize(window->view()->size());
+  plain.show();
+  QSignalSpy finished(&plain, &MarkdownView::renderFinished);
+  ASSERT_TRUE(plain.LoadFile(path));
+  ASSERT_TRUE(!finished.isEmpty() || finished.wait(kRenderTimeoutMs));
+
+  EXPECT_LT(window->view()->DocumentHeight(), plain.DocumentHeight());
 }

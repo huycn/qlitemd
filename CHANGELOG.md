@@ -6,6 +6,35 @@ Release for details.
 
 ## Unreleased
 
+### Added
+
+- `mdview` (`apps/qt_md_liteviewer`, option `QLITEMD_BUILD_QT_MD_LITEVIEWER`,
+  on at top level): a lightweight viewer built only on `markdown_view` and
+  Qt Widgets, for Linux and Windows, Qt 5.12+ and Qt 6. One process per user
+  owns every window; later launches hand their files over a user-private
+  local socket. It has recent files, live reload, Back/Forward, zoom, a
+  find bar, a heading outline, print, HTML export, View menu rendering
+  switches, Auto/Light/Dark themes (Auto follows the xdg-desktop-portal
+  preference on Linux), saved window layout and reopening of the last
+  document. The `Runtime` install component includes it; CI builds it and
+  runs `--smoke` from the build tree and from the install on Linux and
+  Windows.
+- Task lists (`- [x]` / `- [ ]`) render as checkboxes in place of the
+  bullet, like GitHub; before, litehtml dropped md4c's `<input>` and showed
+  plain bullets. `- [~]` marks a partly done task (an orange box with a
+  dash) and `- [-]` a dropped one (an empty, faint box like a disabled
+  checkbox; the item's text is struck through and muted). Both come from a local md4c patch; GFM
+  itself only knows `x` and space.
+- Table body rows alternate their background in both themes.
+- Document font settings: `MarkdownView::SetDocumentFonts(MarkdownFonts)`
+  sets the text and code family and size on top of any theme or host
+  stylesheet. The text size also sizes formulas (keeping their 16:15 ratio
+  to text) and diagram labels, and diagram labels use the text family;
+  flowchart wrap widths scale with the size so labels wrap at the same
+  words. `mdview` has View > Fonts, a dialog that previews every edit in
+  all windows, restores on Cancel and saves only fields that differ from
+  the default.
+
 ### Changed
 
 - Release binaries (installer, PDB archive, core SDK) are built with
@@ -14,6 +43,50 @@ Release for details.
 - Without `-DQLITEMD_QT_MAJOR`, CMake now picks Qt 6 when it can find one
   and falls back to Qt 5; pass `-DQLITEMD_QT_MAJOR=5` to force Qt 5 when
   both kits are visible. Existing build directories keep their cached value.
+- `MarkdownView` forwards focus to its page (`setFocusProxy`), so a host's
+  `view->setFocus()` lets scrolling keys and Ctrl+C reach the document.
+- The widget's own load, reload, export and parse messages and the code
+  block "Copy" link are in English.
+- Default font stacks follow the common browser choices for Latin text:
+  `"Segoe UI", "Noto Sans", Helvetica, Arial, "Liberation Sans",
+  sans-serif` for text (was MiSans / Microsoft YaHei first) and
+  `"SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono",
+  monospace` for code. Qt still falls back per glyph for CJK text.
+- Mermaid labels are drawn in the body text family instead of a
+  CJK-capable font picked for diagrams.
+- The dark theme's body text is `#c9d1d9` instead of `#e6edf3`, and
+  formulas follow it.
+- Footnotes are sized relative to the body text (0.867em) instead of a
+  fixed 13px.
+- The light and dark themes no longer cap the text column at 980px: the
+  page fills the view, with less padding around it (16px/24px instead of
+  24px/48px). Hosts that want a
+  reading column set `.md-page { max-width: ...; margin: 0 auto; }` (as
+  `qt_md_viewer`'s reading-width setting already does).
+
+### Fixed
+
+- Inline code renders at 0.9em instead of the full body size, where its
+  monospace glyphs looked larger than the surrounding text (most visible
+  in tables). Fenced code blocks keep their fixed 13px.
+- Mermaid labels use the body text size (15px by default) instead of
+  Mermaid's 16px default, under both backends. The size is part of the
+  render cache key, so diagrams cached at the old size are re-rendered.
+- Table text uses the body font size. litehtml's default stylesheet resets
+  tables to `font-size: medium` (16px, a browser quirks-mode rule), so
+  tables rendered larger than the surrounding text; the light and dark
+  themes now set `font-size: inherit` on `table`.
+- Table, blockquote and rule borders render at their CSS width: a 1px table
+  border is now one crisp pixel. qlitehtml drew each border with a pen
+  centred on the box edge, smearing it over two pixels, and litehtml
+  rounded a box's position and size separately, which left some collapsed
+  row borders 2px apart (patches `qlitehtml/0014`, `litehtml/0001`).
+- Linux binaries no longer record the absolute source-tree path of the
+  prebuilt resvg, merman and RaTeX libraries (they have no SONAME). The
+  imported targets, and the installed package config, now use
+  `IMPORTED_NO_SONAME`; `qlitemd_mdhtml_c` and `mdview` get an
+  `$ORIGIN`-relative install RPATH, so installed and relocated binaries
+  find the libraries next to them.
 
 ## 0.9.0 - 2026-11-27
 

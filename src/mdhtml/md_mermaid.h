@@ -43,10 +43,12 @@ class MdMermaidEngine {
   // kAuto tries merman first and falls back to mermaid.js per diagram when
   // merman fails. Explicit modes degrade to the other backend when the
   // requested one is not compiled in. *backend_used reports which backend
-  // actually produced the SVG.
+  // actually produced the SVG. Labels use |font|'s size and the first
+  // installed family of its list.
   MdMermaidResult Render(std::string_view code, MdTheme theme,
                          MdMermaidBackend mode = MdMermaidBackend::kAuto,
-                         MdMermaidBackend* backend_used = nullptr);
+                         MdMermaidBackend* backend_used = nullptr,
+                         const MdBodyFont& font = MdBodyFont());
 
   // QuickJS only: interrupts the running render. The native merman backend
   // currently finishes the current diagram.
@@ -57,9 +59,10 @@ class MdMermaidEngine {
 };
 
 // Stable dedupe key: theme, metrics fingerprint, compiled backends, the
-// requested backend mode and source.
+// requested backend mode, label font and source.
 std::string MdMermaidRenderKey(std::string_view code, MdTheme theme,
                                const MdFontMetrics& metrics,
-                               MdMermaidBackend mode = MdMermaidBackend::kAuto);
+                               MdMermaidBackend mode = MdMermaidBackend::kAuto,
+                               const MdBodyFont& font = MdBodyFont());
 
 #endif  // FILE_MDHTML_MD_MERMAID_H_

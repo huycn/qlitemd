@@ -21,6 +21,7 @@
 #include <QTextLine>
 #include <QTextOption>
 
+#include "md_mermaid.h"
 #include "mermaid_renderer.h"
 #include "merman.h"
 #include "render_diagnostics.h"
@@ -268,12 +269,15 @@ QByteArray EngineOptions(MarkdownTheme theme) {
                                            ? QStringLiteral("dark")
                                            : QStringLiteral("default"));
   site.insert(QStringLiteral("look"), QStringLiteral("classic"));
+  site.insert(QStringLiteral("fontSize"), kMdDefaultBodyFontPx);
+  QJsonObject variables;
+  variables.insert(QStringLiteral("fontSize"),
+                   QStringLiteral("%1px").arg(kMdDefaultBodyFontPx));
   if (!family.isEmpty()) {
     site.insert(QStringLiteral("fontFamily"), family);
-    QJsonObject variables;
     variables.insert(QStringLiteral("fontFamily"), family);
-    site.insert(QStringLiteral("themeVariables"), variables);
   }
+  site.insert(QStringLiteral("themeVariables"), variables);
   QJsonObject root;
   root.insert(QStringLiteral("site_config"), site);
   return QJsonDocument(root).toJson(QJsonDocument::Compact);

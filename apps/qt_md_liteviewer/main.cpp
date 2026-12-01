@@ -14,6 +14,7 @@
 #include "liteviewer_window.h"
 #include "markdown_view.h"
 #include "single_instance.h"
+#include "svg_icons.h"
 #include "theme_follower.h"
 
 namespace {
@@ -75,6 +76,7 @@ int main(int argc, char* argv[]) {
   QApplication app(argc, argv);
   QCoreApplication::setOrganizationName(QStringLiteral("qlitemd"));
   QCoreApplication::setApplicationName(QStringLiteral("mdview"));
+  QApplication::setWindowIcon(AppIcon());
 
   QCommandLineParser parser;
   parser.setApplicationDescription(
@@ -152,6 +154,6 @@ int main(int argc, char* argv[]) {
     QObject::connect(instance.get(), &SingleInstance::messageReceived,
                      &liteviewer, &LiteViewerApp::OpenHandoff);
   }
-  liteviewer.OpenPaths(files);
+  liteviewer.OpenStartup(files);
   return app.exec();
 }

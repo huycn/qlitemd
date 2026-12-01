@@ -37,6 +37,25 @@ TEST(MdFormulaTest, DisplayModeChangesMetrics) {
   EXPECT_GT(display_result.svg.height, inline_result.svg.height);
 }
 
+// The em follows the document's text size: doubling it doubles the box,
+// under every compiled backend.
+TEST(MdFormulaTest, EmSizeScalesTheFormula) {
+  MdFormulaEngine engine;
+  for (const MdFormulaBackend mode :
+       {MdFormulaBackend::kNative, MdFormulaBackend::kQuickjs}) {
+    const MdFormulaResult base =
+        engine.Render("a^2 + b^2", false, MdColor{}, mode, nullptr, 16.0);
+    const MdFormulaResult doubled =
+        engine.Render("a^2 + b^2", false, MdColor{}, mode, nullptr, 32.0);
+    ASSERT_TRUE(base.ok) << base.error;
+    ASSERT_TRUE(doubled.ok) << doubled.error;
+    EXPECT_NEAR(doubled.svg.width, base.svg.width * 2, 2)
+        << static_cast<int>(base.backend_used);
+    EXPECT_NEAR(doubled.svg.height, base.svg.height * 2, 2)
+        << static_cast<int>(base.backend_used);
+  }
+}
+
 TEST(MdFormulaTest, EmptyTexFails) {
   MdFormulaEngine engine;
   EXPECT_FALSE(engine.Render("   ", false, MdColor{}).ok);
@@ -101,6 +120,15 @@ TEST(MdFormulaTest, RenderKeyNormalizesWhitespaceAndColor) {
             MdFormulaRenderKey("x^2", true, MdColor{0, 0, 0, 255}));
   EXPECT_NE(MdFormulaRenderKey("x^2", false, MdColor{0, 0, 0, 255}),
             MdFormulaRenderKey("x^2", false, MdColor{255, 255, 255, 255}));
+}
+
+TEST(MdFormulaTest, RenderKeySeparatesEmSizes) {
+  EXPECT_NE(
+      MdFormulaRenderKey("x", false, MdColor{}, MdFormulaBackend::kAuto, 16.0),
+      MdFormulaRenderKey("x", false, MdColor{}, MdFormulaBackend::kAuto, 20.0));
+  EXPECT_EQ(MdFormulaRenderKey("x", false, MdColor{}),
+            MdFormulaRenderKey("x", false, MdColor{}, MdFormulaBackend::kAuto,
+                               MdFormulaEmPx(kMdDefaultBodyFontPx)));
 }
 
 TEST(MdFormulaTest, RenderKeySeparatesBackendModes) {

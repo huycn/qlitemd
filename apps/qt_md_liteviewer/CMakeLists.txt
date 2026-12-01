@@ -8,6 +8,8 @@ set(ALL_SRCS
     document_files.h
     find_bar.cpp
     find_bar.h
+    fonts_dialog.cpp
+    fonts_dialog.h
     handoff_message.cpp
     handoff_message.h
     instance_security.cpp
@@ -16,24 +18,32 @@ set(ALL_SRCS
     link_target.h
     liteviewer_app.cpp
     liteviewer_app.h
+    liteviewer_settings.cpp
+    liteviewer_settings.h
     liteviewer_window.cpp
     liteviewer_window.h
     outline_dock.cpp
     outline_dock.h
     outline_tree.cpp
     outline_tree.h
+    reading_history.cpp
+    reading_history.h
     recent_files.cpp
     recent_files.h
     single_instance.cpp
     single_instance.h
+    svg_icons.cpp
+    svg_icons.h
     theme_follower.cpp
     theme_follower.h
     window_placement.cpp
     window_placement.h
+    resources/liteviewer.qrc
 )
 
 if(WIN32)
-    list(APPEND ALL_SRCS win_pipe_security.cpp win_pipe_security.h)
+    list(APPEND ALL_SRCS win_pipe_security.cpp win_pipe_security.h
+        resources/mdview.rc)
 endif()
 # The desktop's dark/light preference from xdg-desktop-portal (Linux).
 if(QLITEMD_LITEVIEWER_PORTAL)
@@ -50,12 +60,15 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     qlitemd::markdown_view
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Network
+    Qt${QT_VERSION_MAJOR}::PrintSupport
+    Qt${QT_VERSION_MAJOR}::Svg
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Core
 )
 
 set_target_properties(${TARGET_NAME} PROPERTIES
     AUTOMOC ON
+    AUTORCC ON
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
@@ -63,6 +76,8 @@ set_target_properties(${TARGET_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
 
+target_compile_definitions(${TARGET_NAME} PRIVATE
+    QLITEMD_VERSION="${PROJECT_VERSION}")
 if(QLITEMD_LITEVIEWER_PORTAL)
     target_link_libraries(${TARGET_NAME} PRIVATE Qt${QT_VERSION_MAJOR}::DBus)
     target_compile_definitions(${TARGET_NAME} PRIVATE QLITEMD_LITEVIEWER_PORTAL)
@@ -78,5 +93,42 @@ if(TARGET qlitemd_runtime_dlls)
     add_dependencies(${TARGET_NAME} qlitemd_runtime_dlls)
 endif()
 
-# No configure_run_script(): its template launches ./${TARGET_NAME} (not the
-# mdview OUTPUT_NAME) and cds into bin/, which breaks relative file arguments.
+# Installed layout: bin/mdview, with the native backends (.so) in lib/ on
+# Linux. The build tree keeps them next to the executable ($ORIGIN).
+if(NOT WIN32)
+    set_target_properties(${TARGET_NAME} PROPERTIES
+        INSTALL_RPATH "$ORIGIN/../lib;$ORIGIN")
+endif()
+
+if(QLITEMD_INSTALL)
+    install(TARGETS ${TARGET_NAME}
+        RUNTIME DESTINATION bin
+        COMPONENT Runtime)
+    if(WIN32)
+        get_filename_component(_liteviewer_qt_prefix
+            "${Qt${QT_VERSION_MAJOR}_DIR}/../../.." ABSOLUTE)
+        find_program(QLITEMD_LITEVIEWER_WINDEPLOYQT
+            NAMES windeployqt
+            HINTS "${_liteviewer_qt_prefix}/bin")
+        if(QLITEMD_LITEVIEWER_WINDEPLOYQT)
+            install(CODE
+                "execute_process(COMMAND \"${QLITEMD_LITEVIEWER_WINDEPLOYQT}\" --dir \"\${CMAKE_INSTALL_PREFIX}/bin\" \"\${CMAKE_INSTALL_PREFIX}/bin/mdview.exe\")"
+                COMPONENT Runtime)
+        endif()
+    endif()
+endif()
+
+# Windows development launcher (Qt DLLs on PATH). The shared
+# configure_run_script() template does not fit: it launches ./${TARGET_NAME}
+# rather than the mdview OUTPUT_NAME and cds into bin/, which breaks relative
+# file arguments. Linux resolves Qt through RPATH, so it needs none.
+if(WIN32 AND QLITEMD_IS_TOP_LEVEL)
+    get_filename_component(_liteviewer_qt_prefix
+        "${Qt${QT_VERSION_MAJOR}_DIR}/../../.." ABSOLUTE)
+    file(TO_NATIVE_PATH "${_liteviewer_qt_prefix}/bin" QT_BIN_DIR)
+    file(TO_NATIVE_PATH "${_liteviewer_qt_prefix}/plugins" QT_PLUGINS_DIR)
+    configure_file(run_mdview.bat.in
+        "${PROJECT_BINARY_DIR}/bin/run_mdview.bat" @ONLY NEWLINE_STYLE CRLF)
+    unset(QT_BIN_DIR)
+    unset(QT_PLUGINS_DIR)
+endif()

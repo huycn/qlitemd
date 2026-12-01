@@ -29,6 +29,7 @@
 #include "markdown_engine_state.h"
 #include "markdown_render_context_internal.h"
 #include "markdown_types.h"
+#include "md_mermaid.h"
 #include "mermaid_svg_cleanup.h"
 #include "render_cache.h"
 #include "render_diagnostics.h"
@@ -356,15 +357,18 @@ bool EnsureInitialized(MermaidEngineState& engine) {
   if (engine.initialized) {
     return true;
   }
-  const QString init = QStringLiteral(
+  const QString init_template = QStringLiteral(
       "mermaid.initialize({"
       "  startOnLoad: false,"
+      "  fontSize: %1,"
+      "  themeVariables: { fontSize: '%1px' },"
       "  htmlLabels: false,"
       "  flowchart: { htmlLabels: false },"
       "  class: { htmlLabels: false },"
       "  state: { htmlLabels: false },"
       "  er: { useMaxWidth: true }"
       "});");
+  const QString init = init_template.arg(kMdDefaultBodyFontPx);
   if (!EvalGlobal(engine, init.toUtf8(), "init")) {
     // initialize 失败（配置字段变化、OOM 等）不能每次渲染都重试：
     // 与载荷加载失败同一套一次性语义，直接作废引擎
@@ -742,6 +746,7 @@ QString MermaidRenderVariant(MarkdownTheme theme,
   variant += QLatin1Char('|') + MermanVersion();
 #endif
   variant += QLatin1Char('|') + MermaidBackendToken(backend);
+  variant += QStringLiteral("|fs") + QString::number(kMdDefaultBodyFontPx);
   return variant;
 }
 

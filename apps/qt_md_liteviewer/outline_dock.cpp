@@ -75,6 +75,6 @@ void OutlineDock::OnItemActivated(QTreeWidgetItem* item) {
   }
   const QString anchor = item->data(0, kAnchorRole).toString();
   if (!anchor.isEmpty()) {
-    view_->ScrollToAnchor(anchor);
+    emit headingActivated(anchor);
   }
 }

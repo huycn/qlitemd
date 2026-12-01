@@ -1129,6 +1129,29 @@ void DocumentContainerPrivate::draw_conic_gradient(
     qWarning(log) << "draw_conic_gradient not implemented";
 }
 
+// Rounds |rect| to whole device pixels (keeping at least one) so thin
+// borders stay crisp. litehtml positions are fractional, so without this two
+// collapsed table borders meeting at, say, y = 150.6 can land on adjacent
+// pixel rows and show as a 2px line.
+static QRectF snapToDevicePixels(const QPainter *painter, const QRectF &rect)
+{
+    const QTransform transform = painter->deviceTransform();
+    if (!transform.isInvertible() || transform.isRotating())
+        return rect;
+    const QRectF device = transform.mapRect(rect);
+    const qreal x0 = std::round(device.left());
+    const qreal y0 = std::round(device.top());
+    const qreal x1 = std::max(x0 + 1, std::round(device.right()));
+    const qreal y1 = std::max(y0 + 1, std::round(device.bottom()));
+    return transform.inverted().mapRect(QRectF(QPointF(x0, y0), QPointF(x1, y1)));
+}
+
+static bool isDrawnBorder(const litehtml::border &border)
+{
+    return border.width > 0 && border.style != litehtml::border_style_none
+           && border.style != litehtml::border_style_hidden;
+}
+
 void DocumentContainerPrivate::draw_borders(litehtml::uint_ptr hdc,
                                             const litehtml::borders &borders,
                                             const litehtml::position &draw_pos,
@@ -1142,40 +1165,74 @@ void DocumentContainerPrivate::draw_borders(litehtml::uint_ptr hdc,
     const qreal top    = draw_pos.top();
     const qreal right  = draw_pos.right();
     const qreal bottom = draw_pos.bottom();
-    if (borders.top.style != litehtml::border_style_none
-        && borders.top.style != litehtml::border_style_hidden) {
-        painter->setPen(borderPen(borders.top));
-        painter->drawLine(QPointF(left + r.top_left_x, top),
-                          QPointF(right - r.top_right_x, top));
-        painter->drawArc(QRectF(left, top, 2 * r.top_left_x, 2 * r.top_left_y),
+
+    // CSS borders lie inside the border box. Square solid borders (tables,
+    // blockquotes, hr) are filled as exact rectangles: a pen centred on the
+    // box edge straddles two device pixels, so an antialiased 1px border
+    // came out as a pale 2px smear, and adjacent cells as about 3px.
+    const bool square = r.top_left_x == 0 && r.top_left_y == 0 && r.top_right_x == 0
+                        && r.top_right_y == 0 && r.bottom_left_x == 0
+                        && r.bottom_left_y == 0 && r.bottom_right_x == 0
+                        && r.bottom_right_y == 0;
+    auto fill = [&](const litehtml::border &border, const QRectF &rect) {
+        if (square && border.style == litehtml::border_style_solid) {
+            painter->fillRect(snapToDevicePixels(painter, rect), toQColor(border.color));
+            return true;
+        }
+        return false;
+    };
+
+    if (isDrawnBorder(borders.top)
+        && !fill(borders.top, QRectF(left, top, right - left, borders.top.width))) {
+        // Pen-drawn styles: centre the stroke inside the box as well.
+        const qreal y = top + borders.top.width / 2.0;
+        QPen pen = borderPen(borders.top);
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        painter->drawLine(QPointF(left + r.top_left_x, y),
+                          QPointF(right - r.top_right_x, y));
+        painter->drawArc(QRectF(left, y, 2 * r.top_left_x, 2 * r.top_left_y),
                          90 * 16, 90 * 16);
-        painter->drawArc(QRectF(right - 2 * r.top_right_x, top,
+        painter->drawArc(QRectF(right - 2 * r.top_right_x, y,
                                 2 * r.top_right_x, 2 * r.top_right_y),
                          0, 90 * 16);
     }
-    if (borders.bottom.style != litehtml::border_style_none
-        && borders.bottom.style != litehtml::border_style_hidden) {
-        painter->setPen(borderPen(borders.bottom));
-        painter->drawLine(QPointF(left + r.bottom_left_x, bottom),
-                          QPointF(right - r.bottom_right_x, bottom));
-        painter->drawArc(QRectF(left, bottom - 2 * r.bottom_left_y,
+    if (isDrawnBorder(borders.bottom)
+        && !fill(borders.bottom,
+                 QRectF(left, bottom - borders.bottom.width, right - left,
+                        borders.bottom.width))) {
+        const qreal y = bottom - borders.bottom.width / 2.0;
+        QPen pen = borderPen(borders.bottom);
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        painter->drawLine(QPointF(left + r.bottom_left_x, y),
+                          QPointF(right - r.bottom_right_x, y));
+        painter->drawArc(QRectF(left, y - 2 * r.bottom_left_y,
                                 2 * r.bottom_left_x, 2 * r.bottom_left_y),
                          180 * 16, 90 * 16);
-        painter->drawArc(QRectF(right - 2 * r.bottom_right_x, bottom - 2 * r.bottom_right_y,
+        painter->drawArc(QRectF(right - 2 * r.bottom_right_x, y - 2 * r.bottom_right_y,
                                 2 * r.bottom_right_x, 2 * r.bottom_right_y),
                          270 * 16, 90 * 16);
     }
-    if (borders.left.style != litehtml::border_style_none
-        && borders.left.style != litehtml::border_style_hidden) {
-        painter->setPen(borderPen(borders.left));
-        painter->drawLine(QPointF(left, top + r.top_left_y),
-                          QPointF(left, bottom - r.bottom_left_y));
+    if (isDrawnBorder(borders.left)
+        && !fill(borders.left, QRectF(left, top, borders.left.width, bottom - top))) {
+        const qreal x = left + borders.left.width / 2.0;
+        QPen pen = borderPen(borders.left);
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        painter->drawLine(QPointF(x, top + r.top_left_y),
+                          QPointF(x, bottom - r.bottom_left_y));
     }
-    if (borders.right.style != litehtml::border_style_none
-        && borders.right.style != litehtml::border_style_hidden) {
-        painter->setPen(borderPen(borders.right));
-        painter->drawLine(QPointF(right, top + r.top_right_y),
-                          QPointF(right, bottom - r.bottom_right_y));
+    if (isDrawnBorder(borders.right)
+        && !fill(borders.right,
+                 QRectF(right - borders.right.width, top, borders.right.width,
+                        bottom - top))) {
+        const qreal x = right - borders.right.width / 2.0;
+        QPen pen = borderPen(borders.right);
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        painter->drawLine(QPointF(x, top + r.top_right_y),
+                          QPointF(x, bottom - r.bottom_right_y));
     }
 }
 

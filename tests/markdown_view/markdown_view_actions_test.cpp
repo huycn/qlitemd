@@ -20,14 +20,17 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QWidget>
 
 #include <gtest/gtest.h>
 
 #include "formula_renderer.h"
+#include "markdown_fonts.h"
 #include "markdown_test_wait.h"
 #include "markdown_theme.h"
 #include "markdown_view.h"
+#include "md_types.h"
 
 int main(int argc, char** argv) {
   // 只在无显示的 Linux 上切 offscreen。Windows 留着默认平台——打印用例
@@ -135,6 +138,72 @@ TEST(MarkdownViewStyleTest, AppendThemeStyleSheetLayersOnDefaultTheme) {
   EXPECT_TRUE(html.contains(QStringLiteral("letter-spacing: 1px")));
   // 内置 light.css 的页面底色仍在：追加层不是整份替换
   EXPECT_TRUE(html.contains(QStringLiteral("#ffffff")));
+}
+
+TEST(MarkdownFontsCssTest, DefaultsLeaveTheThemeAlone) {
+  EXPECT_TRUE(MarkdownFontsCss(MarkdownFonts()).isEmpty());
+  const MdBodyFont body = ToMdBodyFont(MarkdownFonts());
+  EXPECT_EQ(body.size_px, kMarkdownDefaultTextSizePx);
+  EXPECT_EQ(MdBodyFontFamily(body), std::string(kMdDefaultBodyFontFamily));
+}
+
+TEST(MarkdownFontsCssTest, ChosenFamiliesGoFirstAndCodeKeepsLineRatio) {
+  MarkdownFonts fonts;
+  fonts.text_family = QStringLiteral("Inter");
+  fonts.text_size_px = 18;
+  fonts.code_family = QStringLiteral("JetBrains Mono");
+  fonts.code_size_px = 16;
+  const QString css = MarkdownFontsCss(fonts);
+  EXPECT_TRUE(css.contains(QStringLiteral("font-family: \"Inter\", ")));
+  EXPECT_TRUE(css.contains(QStringLiteral("font-size: 18px")));
+  EXPECT_TRUE(css.contains(QStringLiteral("\"JetBrains Mono\", ")));
+  // 13px code sits on a 20px line in the theme; 16px keeps the ratio.
+  EXPECT_TRUE(
+      css.contains(QStringLiteral("font-size: 16px; line-height: 25px")));
+
+  const MdBodyFont body = ToMdBodyFont(fonts);
+  EXPECT_EQ(body.size_px, 18);
+  EXPECT_EQ(body.family.rfind("\"Inter\", ", 0), 0u) << body.family;
+}
+
+TEST(MarkdownFontsCssTest, RejectsBadSizesAndCssBreakingNames) {
+  MarkdownFonts fonts;
+  fonts.text_family = QStringLiteral("Evil\"; } body { color: red");
+  fonts.text_size_px = 500;
+  fonts.code_size_px = -3;
+  const MarkdownFonts normalized = NormalizeMarkdownFonts(fonts);
+  EXPECT_EQ(normalized.text_size_px, 0);
+  EXPECT_EQ(normalized.code_size_px, 0);
+  const QString css = MarkdownFontsCss(fonts);
+  EXPECT_EQ(css.count(QLatin1Char('{')), 1) << css.toStdString();
+  EXPECT_FALSE(css.contains(QStringLiteral("font-size"))) << css.toStdString();
+}
+
+TEST(MarkdownViewStyleTest, DocumentFontsLayerAfterHostStyles) {
+  MarkdownView view;
+  view.AppendThemeStyleSheet(MarkdownTheme::Light,
+                             QStringLiteral("body { font-size: 17px; }"));
+  MarkdownFonts fonts;
+  fonts.text_family = QStringLiteral("Test Family");
+  fonts.text_size_px = 19;
+  view.SetDocumentFonts(fonts);
+  ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
+  QString html = HtmlOf(view);
+  const int host = html.indexOf(QStringLiteral("font-size: 17px"));
+  const int chosen = html.indexOf(QStringLiteral("font-size: 19px"));
+  ASSERT_GE(host, 0);
+  ASSERT_GE(chosen, 0);
+  EXPECT_GT(chosen, host);
+  EXPECT_TRUE(html.contains(QStringLiteral("\"Test Family\"")));
+
+  {
+    RenderWaiter waiter(&view);
+    view.SetDocumentFonts(MarkdownFonts());
+    ASSERT_TRUE(waiter.Wait());
+  }
+  html = HtmlOf(view);
+  EXPECT_FALSE(html.contains(QStringLiteral("Test Family")));
+  EXPECT_FALSE(html.contains(QStringLiteral("font-size: 19px")));
 }
 
 TEST(MarkdownViewStyleTest, PageBackgroundAppliesToHtmlSurface) {
@@ -467,3 +536,195 @@ TEST(MarkdownViewActionsTest, SetContentMarksDocumentAsPresent) {
 }
 
 }  // namespace
+
+// Hosts focus the view itself; the page inside must end up with the keys.
+TEST(MarkdownViewFocusTest, FocusingTheViewFocusesThePage) {
+  QWidget window;
+  auto* view = new MarkdownView(&window);
+  window.show();
+  window.activateWindow();
+  ASSERT_TRUE(QTest::qWaitForWindowActive(&window));
+  view->setFocus(Qt::OtherFocusReason);
+  QWidget* focused = QApplication::focusWidget();
+  ASSERT_NE(focused, nullptr);
+  EXPECT_NE(qobject_cast<QAbstractScrollArea*>(focused), nullptr);
+  EXPECT_TRUE(view->isAncestorOf(focused));
+  EXPECT_TRUE(view->hasFocus());
+}
+
+// Table borders are 1px in the themes. litehtml positions are fractional
+// (15px text x 1.7 line height), and rounding a box's position and size
+// separately used to leave some collapsed row borders 2px apart; drawing
+// on the box edge with a pen also smeared each line over two pixels.
+TEST(MarkdownViewBordersTest, TableBordersAreOnePixel) {
+  QString markdown = QStringLiteral("| A | B |\n|---|---|\n");
+  for (int i = 0; i < 8; ++i) {
+    markdown += QStringLiteral("| %1 | x |\n").arg(i);
+  }
+  MarkdownView view;
+  view.resize(640, 600);
+  view.show();
+  ASSERT_TRUE(SetContentAndWait(view, markdown, QString()));
+  const QImage image =
+      view.grab().toImage().convertToFormat(QImage::Format_RGB32);
+  ASSERT_FALSE(image.isNull());
+
+  auto is_line = [&image](int x, int y) {
+    return qGray(image.pixel(x, y)) < 235;
+  };
+  // The table's left edge: the column with the longest vertical line that
+  // is not the scroll area's own full-height frame.
+  int border_x = -1;
+  int longest = 0;
+  for (int x = 4; x < image.width() / 2; ++x) {
+    int run = 0;
+    int column_longest = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      run = is_line(x, y) ? run + 1 : 0;
+      column_longest = qMax(column_longest, run);
+    }
+    if (column_longest > longest && column_longest < image.height() - 8) {
+      longest = column_longest;
+      border_x = x;
+    }
+  }
+  ASSERT_GE(border_x, 0);
+  ASSERT_GT(longest, 100);
+
+  // Just inside the left border, in the cell padding: only horizontal
+  // borders cross this column. One per row edge (10 rows -> 11 lines).
+  const int x = border_x + 3;
+  QVector<int> runs;
+  int run = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    if (is_line(x, y)) {
+      ++run;
+    } else if (run > 0) {
+      runs.append(run);
+      run = 0;
+    }
+  }
+  ASSERT_EQ(runs.size(), 11);
+  for (int length : runs) {
+    EXPECT_EQ(length, 1);
+  }
+}
+
+// litehtml's default stylesheet sets table { font-size: medium }, a browser
+// quirks-mode rule, so tables rendered at 16px next to 15px body text. The
+// themes make tables inherit; the same word must be as wide in a cell as in
+// a paragraph.
+TEST(MarkdownViewTableTest, TableTextMatchesBodyTextSize) {
+  const QString word = QStringLiteral("MMMMMMMMMMMMMMMMMMMM");
+  const QString markdown = word + QStringLiteral("\n\n| . |\n|---|\n| ") +
+                           word + QStringLiteral(" |\n");
+  MarkdownView view;
+  view.resize(640, 400);
+  view.show();
+  ASSERT_TRUE(SetContentAndWait(view, markdown, QString()));
+  const QImage image =
+      view.grab().toImage().convertToFormat(QImage::Format_RGB32);
+  ASSERT_FALSE(image.isNull());
+
+  // Horizontal extent of dark text in each band of text rows, top to bottom.
+  QVector<int> widths;
+  int band_left = -1;
+  int band_right = -1;
+  for (int y = 0; y < image.height(); ++y) {
+    int left = -1;
+    int right = -1;
+    for (int x = 8; x < image.width() - 24; ++x) {
+      if (qGray(image.pixel(x, y)) < 110) {
+        if (left < 0) {
+          left = x;
+        }
+        right = x;
+      }
+    }
+    if (left >= 0) {
+      band_left = band_left < 0 ? left : qMin(band_left, left);
+      band_right = qMax(band_right, right);
+    } else if (band_left >= 0) {
+      widths.append(band_right - band_left + 1);
+      band_left = -1;
+      band_right = -1;
+    }
+  }
+  // Paragraph, table header ".", table cell.
+  ASSERT_GE(widths.size(), 3);
+  EXPECT_NEAR(widths.last(), widths.first(), 2)
+      << "paragraph " << widths.first() << "px, cell " << widths.last() << "px";
+}
+
+namespace {
+
+// Width of the widest band of dark pixels (one text line) in |view|.
+int WidestTextLine(MarkdownView& view) {
+  const QImage image =
+      view.grab().toImage().convertToFormat(QImage::Format_RGB32);
+  int widest = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    int left = -1;
+    int right = -1;
+    for (int x = 8; x < image.width() - 24; ++x) {
+      if (qGray(image.pixel(x, y)) < 110) {
+        if (left < 0) {
+          left = x;
+        }
+        right = x;
+      }
+    }
+    if (left >= 0) {
+      widest = qMax(widest, right - left + 1);
+    }
+  }
+  return widest;
+}
+
+}  // namespace
+
+// Monospace glyphs look larger than body text at the same size, so the
+// themes draw inline code at 0.9em; at the body size it would stand out.
+// The text size setting reaches the painted page, not just the stylesheet.
+TEST(MarkdownViewTableTest, TextSizeSettingScalesBodyText) {
+  const QString markdown = QStringLiteral("MMMMMMMMMMMMMMMMMMMM\n");
+  MarkdownView normal;
+  normal.resize(900, 200);
+  normal.show();
+  ASSERT_TRUE(SetContentAndWait(normal, markdown, QString()));
+
+  MarkdownView larger;
+  larger.resize(900, 200);
+  larger.show();
+  MarkdownFonts fonts;
+  fonts.text_size_px = 24;
+  larger.SetDocumentFonts(fonts);
+  ASSERT_TRUE(SetContentAndWait(larger, markdown, QString()));
+
+  const int normal_width = WidestTextLine(normal);
+  const int larger_width = WidestTextLine(larger);
+  ASSERT_GT(normal_width, 0);
+  EXPECT_GT(larger_width, normal_width * 1.4)
+      << "15px " << normal_width << "px, 24px " << larger_width << "px";
+}
+
+TEST(MarkdownViewTableTest, InlineCodeIsSmallerThanBodySize) {
+  const QString markdown = QStringLiteral("`MMMMMMMMMMMMMMMMMMMM`\n");
+  MarkdownView themed;
+  themed.resize(640, 200);
+  themed.show();
+  ASSERT_TRUE(SetContentAndWait(themed, markdown, QString()));
+
+  MarkdownView body_size;
+  body_size.resize(640, 200);
+  body_size.show();
+  body_size.AppendThemeStyleSheet(MarkdownTheme::Light,
+                                  QStringLiteral("code { font-size: 1em; }"));
+  ASSERT_TRUE(SetContentAndWait(body_size, markdown, QString()));
+
+  const int themed_width = WidestTextLine(themed);
+  const int body_width = WidestTextLine(body_size);
+  ASSERT_GT(body_width, 0);
+  EXPECT_LT(themed_width, body_width * 0.95)
+      << "themed " << themed_width << "px, body size " << body_width << "px";
+}

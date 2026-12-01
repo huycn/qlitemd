@@ -42,7 +42,9 @@ QColor ThemeFormulaColor(MarkdownTheme theme) {
     case MarkdownTheme::Light:
       return QColor(0x24, 0x29, 0x2e);
     case MarkdownTheme::Dark:
-      return QColor(0xe6, 0xed, 0xf3);
+      // Matches the dark theme's body text (dark.css), so formulas do not
+      // stand out brighter than the prose around them.
+      return QColor(0xc9, 0xd1, 0xd9);
   }
   return QColor(0x24, 0x29, 0x2e);
 }

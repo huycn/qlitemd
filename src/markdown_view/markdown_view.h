@@ -161,6 +161,12 @@ class MarkdownView : public QWidget {
   // 公式引擎的运行时选择；切换后同样立即重渲染并保留滚动。
   void SetFormulaBackend(MarkdownFormulaBackend backend);
   MarkdownFormulaBackend formula_backend() const { return formula_backend_; }
+  // Text and code fonts (default: the theme's). Applied on top of any theme
+  // or host stylesheet; the text size also sizes formulas and diagram
+  // labels, and the text family is used for diagram labels. Out-of-range
+  // sizes fall back to the default. Re-renders and keeps the scroll.
+  void SetDocumentFonts(const MarkdownFonts& fonts);
+  const MarkdownFonts& document_fonts() const { return fonts_; }
   // GitHub admonitions vs MPE callouts. MPE is the default: inline text after
   // the marker is the callout title, matching Markdown Preview Enhanced.
   void SetAdmonitionMode(MarkdownAdmonitionMode mode);
@@ -352,6 +358,7 @@ class MarkdownView : public QWidget {
   MarkdownMermaidBackend mermaid_backend_ = MarkdownMermaidBackend::kAuto;
   MarkdownFormulaBackend formula_backend_ = MarkdownFormulaBackend::kAuto;
   MarkdownTheme theme_ = MarkdownTheme::Light;
+  MarkdownFonts fonts_;
   // 宿主按主题注入的 CSS；空 = 走 MD_MARKDOWN_CSS/内置资源
   std::array<QString, kMarkdownThemeCount> theme_style_sheets_{};
   // 追加层：只在渲染时拼接，不改变 SetThemeStyleSheet 的“整份替换”语义

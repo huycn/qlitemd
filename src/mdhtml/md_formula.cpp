@@ -24,8 +24,8 @@ namespace {
 
 #if defined(QLITEMD_MDHTML_QUICKJS)
 
-// MathJax emits width/height in ex; the bundled payload uses em=16px, ex=8px.
-bool ParseExAttribute(std::string_view svg, std::string_view name,
+// MathJax emits width/height in ex; its fonts put the ex at half an em.
+bool ParseExAttribute(std::string_view svg, std::string_view name, double ex_px,
                       double* out) {
   const std::string needle = "\"" + std::string(name) + "=\"";
   std::size_t pos = svg.find(needle);
@@ -50,7 +50,7 @@ bool ParseExAttribute(std::string_view svg, std::string_view name,
   if (parse_end == value.c_str() || !std::isfinite(number) || number <= 0.0) {
     return false;
   }
-  *out = number * 8.0;
+  *out = number * ex_px;
   return true;
 }
 
@@ -84,7 +84,7 @@ std::string EscapeJsSingleQuoted(std::string_view text) {
 class MdFormulaJs {
  public:
   MdFormulaResult Render(std::string_view normalized, bool display,
-                         MdColor color) {
+                         MdColor color, double em_px) {
     MdFormulaResult result;
     if (runtime_.status().permanently_failed) {
       result.error = "formula engine failed to load";
@@ -131,8 +131,8 @@ class MdFormulaJs {
     const std::string colored = MdApplySvgColor(root, color);
     double width = 0.0;
     double height = 0.0;
-    if (!ParseExAttribute(colored, "width", &width) ||
-        !ParseExAttribute(colored, "height", &height)) {
+    if (!ParseExAttribute(colored, "width", em_px / 2.0, &width) ||
+        !ParseExAttribute(colored, "height", em_px / 2.0, &height)) {
       int intrinsic_width = 0;
       int intrinsic_height = 0;
       if (!MdSvgIntrinsicSize(colored, &intrinsic_width, &intrinsic_height)) {
@@ -141,10 +141,10 @@ class MdFormulaJs {
       }
       // MathJax viewBox units are 1/1000 em.
       width = colored.find("viewBox") != std::string::npos
-                  ? static_cast<double>(intrinsic_width) * 16.0 / 1000.0
+                  ? static_cast<double>(intrinsic_width) * em_px / 1000.0
                   : static_cast<double>(intrinsic_width);
       height = colored.find("viewBox") != std::string::npos
-                   ? static_cast<double>(intrinsic_height) * 16.0 / 1000.0
+                   ? static_cast<double>(intrinsic_height) * em_px / 1000.0
                    : static_cast<double>(intrinsic_height);
     }
     result.svg.width = static_cast<int>(std::lround(width));
@@ -171,19 +171,19 @@ class MdFormulaJs {
 #if defined(QLITEMD_MDHTML_FORMULA_RATEX)
 
 MdFormulaResult RenderWithRatex(std::string_view normalized, bool display,
-                                MdColor color) {
+                                MdColor color, double em_px) {
   MdFormulaResult result;
   RatexColor rgba{static_cast<float>(color.r) / 255.0f,
                   static_cast<float>(color.g) / 255.0f,
                   static_cast<float>(color.b) / 255.0f,
                   static_cast<float>(color.a) / 255.0f};
-  // Aligns with the previous MathJax pipeline: em=16px, no padding, and the
-  // same path-stroke ratio.
+  // Aligns with the MathJax backend: same em, no padding, and the same
+  // path-stroke ratio.
   RatexOptions options{};
   options.struct_size = sizeof(RatexOptions);
   options.display_mode = display ? 1 : 0;
   options.color = &rgba;
-  options.font_size = 16.0;
+  options.font_size = em_px;
   options.padding = 0.0;
   options.stroke_width = 0.6;
 
@@ -248,9 +248,9 @@ struct MdFormulaEngine::Impl {
   }
 
   bool TryNative(std::string_view normalized, bool display, MdColor color,
-                 MdFormulaResult* out) {
+                 double em_px, MdFormulaResult* out) {
 #if defined(QLITEMD_MDHTML_FORMULA_RATEX)
-    *out = RenderWithRatex(normalized, display, color);
+    *out = RenderWithRatex(normalized, display, color, em_px);
     if (out->ok) {
       out->backend_used = MdFormulaBackend::kNative;
       return true;
@@ -261,15 +261,16 @@ struct MdFormulaEngine::Impl {
     (void)normalized;
     (void)display;
     (void)color;
+    (void)em_px;
     (void)out;
     return false;
 #endif
   }
 
   bool TryJs(std::string_view normalized, bool display, MdColor color,
-             MdFormulaResult* out) {
+             double em_px, MdFormulaResult* out) {
 #if defined(QLITEMD_MDHTML_QUICKJS)
-    *out = Js().Render(normalized, display, color);
+    *out = Js().Render(normalized, display, color, em_px);
     if (out->ok) {
       out->backend_used = MdFormulaBackend::kQuickjs;
       return true;
@@ -280,13 +281,15 @@ struct MdFormulaEngine::Impl {
     (void)normalized;
     (void)display;
     (void)color;
+    (void)em_px;
     (void)out;
     return false;
 #endif
   }
 
   MdFormulaResult Render(std::string_view tex, bool display, MdColor color,
-                         MdFormulaBackend mode, MdFormulaBackend* used) {
+                         MdFormulaBackend mode, MdFormulaBackend* used,
+                         double em_px) {
     constexpr bool kHasNative =
 #if defined(QLITEMD_MDHTML_FORMULA_RATEX)
         true;
@@ -319,10 +322,10 @@ struct MdFormulaEngine::Impl {
 
     if (mode == MdFormulaBackend::kNative) {
       if (kHasNative) {
-        if (TryNative(normalized, display, color, &out)) {
+        if (TryNative(normalized, display, color, em_px, &out)) {
           return accept();
         }
-      } else if (kHasJs && TryJs(normalized, display, color, &out)) {
+      } else if (kHasJs && TryJs(normalized, display, color, em_px, &out)) {
         return accept();
       }
       if (!out.ok && out.error.empty()) {
@@ -332,10 +335,11 @@ struct MdFormulaEngine::Impl {
     }
     if (mode == MdFormulaBackend::kQuickjs) {
       if (kHasJs) {
-        if (TryJs(normalized, display, color, &out)) {
+        if (TryJs(normalized, display, color, em_px, &out)) {
           return accept();
         }
-      } else if (kHasNative && TryNative(normalized, display, color, &out)) {
+      } else if (kHasNative &&
+                 TryNative(normalized, display, color, em_px, &out)) {
         return accept();
       }
       if (!out.ok && out.error.empty()) {
@@ -346,13 +350,13 @@ struct MdFormulaEngine::Impl {
 
     std::string native_error;
     if (kHasNative) {
-      if (TryNative(normalized, display, color, &out)) {
+      if (TryNative(normalized, display, color, em_px, &out)) {
         return accept();
       }
       native_error = out.error;
     }
     if (kHasJs) {
-      if (TryJs(normalized, display, color, &out)) {
+      if (TryJs(normalized, display, color, em_px, &out)) {
         return accept();
       }
       if (!native_error.empty()) {
@@ -377,8 +381,12 @@ void MdFormulaEngine::SetInterruptFlag(std::atomic<bool>* flag) {
 
 MdFormulaResult MdFormulaEngine::Render(std::string_view tex, bool display,
                                         MdColor color, MdFormulaBackend mode,
-                                        MdFormulaBackend* backend_used) {
-  return impl_->Render(tex, display, color, mode, backend_used);
+                                        MdFormulaBackend* backend_used,
+                                        double em_px) {
+  if (!(em_px > 0.0)) {
+    em_px = MdFormulaEmPx(kMdDefaultBodyFontPx);
+  }
+  return impl_->Render(tex, display, color, mode, backend_used, em_px);
 }
 
 bool MdFormulaNativeAvailable() {
@@ -410,7 +418,8 @@ const char* MdFormulaBackendName(MdFormulaBackend backend) {
 }
 
 std::string MdFormulaRenderKey(std::string_view tex, bool display,
-                               MdColor color, MdFormulaBackend mode) {
+                               MdColor color, MdFormulaBackend mode,
+                               double em_px) {
   std::string key = display ? "D" : "I";
   key += MdColorHex(color);
   std::string compiled;
@@ -430,6 +439,9 @@ std::string MdFormulaRenderKey(std::string_view tex, bool display,
   key += compiled;
   key.push_back(':');
   key += MdFormulaBackendName(mode);
+  // Hundredths of a pixel: exact for any em a body size produces.
+  key += "|em:";
+  key += std::to_string(std::lround(em_px * 100.0));
   key.push_back('|');
   key += Trim(tex);
   return key;

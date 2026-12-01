@@ -13,6 +13,7 @@
 #include "heading_ids.h"
 #include "html_escape.h"
 #include "md_callout.h"
+#include "md_task_list.h"
 
 extern "C" {
 #include "md4c-html.h"
@@ -645,12 +646,15 @@ MarkdownParseResult ParseMarkdown(const QString& markdown, bool extract_math,
     parsed.parse_error = true;
     return parsed;
   }
-  if (admonition_mode == MarkdownAdmonitionMode::kMpe) {
+  {
     const QByteArray html = parsed.html.toUtf8();
-    const std::string callouts =
-        ApplyMpeCallouts(std::string_view(html.constData(), html.size()));
+    std::string rewritten(html.constData(), html.size());
+    if (admonition_mode == MarkdownAdmonitionMode::kMpe) {
+      rewritten = ApplyMpeCallouts(rewritten);
+    }
+    rewritten = ApplyTaskListCheckboxes(rewritten);
     parsed.html =
-        QString::fromUtf8(callouts.data(), static_cast<int>(callouts.size()));
+        QString::fromUtf8(rewritten.data(), static_cast<int>(rewritten.size()));
   }
   parsed.blocks = CollectCodeBlocks(parsed.html);
   return parsed;

@@ -1,6 +1,6 @@
 # qt_md_liteviewer: plan
 
-Status: Phases 1-5 done; next is Phase 6. Update the **Progress** section at the end of every session.
+Status: Phases 1-8 done. Open: first CI run and Windows build, the release decision, file associations, zh_CN translation. Update the **Progress** section at the end of every session.
 
 ## Goal
 
@@ -117,8 +117,8 @@ Each phase should fit in one session and leave the build green. Finish a phase w
   - Relative `.md` links open in the same window.
   - `http(s)`/`mailto` go through `QDesktopServices::openUrl`.
   - Everything else is ignored, with a status-bar note.
-- [ ] Back/forward history (Alt+Left/Right) for in-app link navigation (optional,
-      moved to Phase 7).
+- [x] Back/forward history (Alt+Left/Right) for in-app link navigation (moved to
+      Phase 7 and done there).
 - [x] Verify the built-in live reload: edit the file and the view updates, keeping its
       scroll position.
 
@@ -188,39 +188,43 @@ Each phase should fit in one session and leave the build green. Finish a phase w
   - The find-bar state, using QtTest offscreen.
 
 ### Phase 6: Settings and output
-- [ ] `LiteViewerSettings` in QSettings: window geometry and state, theme mode, zoom,
+- [x] `LiteViewerSettings` in QSettings: window geometry and state, theme mode, zoom,
       outline visibility and recent files.
-- [ ] Settings are shared by all windows in the instance. Window geometry is saved from
+- [x] Settings are shared by all windows in the instance. Window geometry is saved from
       the last window that moved or resized; new windows cascade from it.
-- [ ] When the main instance starts with no file argument, reopen the last file (on by
+- [x] When the main instance starts with no file argument, reopen the last file (on by
       default) and restore its scroll position after `renderFinished`.
-- [ ] Print (Ctrl+P), which needs `Qt::PrintSupport`, and Export HTML (Ctrl+Shift+E).
-- [ ] View menu toggles that call existing widget setters: code line numbers, formula
+- [x] Print (Ctrl+P), which needs `Qt::PrintSupport`, and Export HTML (Ctrl+Shift+E).
+- [x] View menu toggles that call existing widget setters: code line numbers, formula
       on/off, Mermaid on/off, GitHub vs MPE admonitions.
-- [ ] Tests: round-trip settings through a temp INI file.
+- [x] Tests: round-trip settings through a temp INI file.
 
 ### Phase 7: Polish
-- [ ] Back/forward history (Alt+Left/Right) for in-app link navigation (moved from
+- [x] Back/forward history (Alt+Left/Right) for in-app link navigation (moved from
       Phase 2).
-- [ ] App icon (SVG in qrc, plus a Windows `.rc` icon) and an About dialog with version
+- [x] App icon (SVG in qrc, plus a Windows `.rc` icon) and an About dialog with version
       and licenses.
-- [ ] Toolbar (optional): Open, Back/Forward, Zoom, Find, Outline. Icons switch with the
+- [x] Toolbar (optional): Open, Back/Forward, Zoom, Find, Outline. Icons switch with the
       theme.
-- [ ] Check keyboard focus and tab order. Give every widget an `objectName`.
+- [x] Check keyboard focus and tab order. Give every widget an `objectName`.
 - [ ] (Optional) zh_CN translation through the same lrelease pattern as observatory.
 
 ### Phase 8: Integration and docs
-- [ ] Install rules: the `Runtime` component installs `mdview`; on Windows, run
+- [x] Install rules: the `Runtime` component installs `mdview`; on Windows, run
       `windeployqt` as `qt_md_viewer` does.
-- [ ] CI (`.github/workflows/build.yml`):
+- [x] CI (`.github/workflows/build.yml`):
   - Linux job builds liteviewer and runs `mdview --smoke` offscreen.
   - Windows jobs do the same.
-- [ ] Docs:
+- [x] Docs:
   - README and README.zh-CN: a new "Apps" entry, build/run instructions and the Linux
     theme note.
   - CLAUDE.md: code structure and the option.
   - CHANGELOG entry.
-- [ ] (Later, separate decision) ship `mdview` in the release or installer.
+- [ ] Ship `mdview`. Decided: its own GitHub release, not the `qt_md_viewer`
+      installer. `.github/workflows/mdview-release.yml` (tag `mdview-vX.Y.Z`, or
+      by hand for artifacts only) builds a portable Windows x64 zip and a Linux
+      x86_64 AppImage, Release with no debug info. Check this off after the
+      first run succeeds; the AppImage step (linuxdeploy) has not run yet.
 
 ## Decisions
 
@@ -490,3 +494,165 @@ Add one line per session: date, phase, what was done, anything left half-done.
     - A full-window grab (temporary test, since removed) shows the outline, the
       find bar ("1 of 7" with the match highlighted and scrollbar marks) and 110%.
   - Not done: a manual check of keyboard focus and the real Ctrl+wheel on a desktop.
+- 2026-11-29: Phase 6 done.
+  - `LiteViewerSettings`: typed getters and setters over one `QSettings`.
+    - The default constructor uses the app's QSettings; an INI-path constructor is
+      for tests.
+    - Every getter validates: a bad theme means Auto, a bad bool falls back to the
+      default, zoom outside 0.3-5.0 means 1.0, and a negative scroll means 0.
+    - Keys: `theme_mode`, `recent_files` (old names kept), `view/*`,
+      `session/{reopen_last_file,last_file,last_scroll}`,
+      `window/{geometry,state}`.
+  - App:
+    - One `LiteViewerSettings` replaces the scattered `QSettings` calls.
+      `--theme` still does not write.
+    - New windows get the theme, view options, reopen flag and zoom before any
+      content loads. They also get `restoreGeometry`/`restoreState` (window size
+      and outline dock layout and visibility) from the window that was arranged
+      last; cascading still applies.
+    - Layout saving is debounced by 500 ms after `layoutChanged`, and flushed when
+      that window closes and on app exit (`SaveNow`).
+    - `layoutChanged` only fires while the window is visible and not closing:
+      docks hide during close, and that must not be saved as "outline hidden".
+    - Zoom: the last zoom set in any window becomes the zoom of new windows.
+    - `OpenStartup(paths)` in `main`: given paths win. Otherwise the last document
+      opens at its last scroll position (`OpenFileAt`, which Reload now uses too)
+      when File > Reopen Last File at Startup is on (default) and the file is
+      readable. Otherwise a welcome window. Hand-offs never reopen.
+    - The last document is written on `documentOpened` (scroll 0), so it survives
+      a crash or a killed session.
+    - Closing updates the scroll from the most recently active window. Without
+      activation (offscreen), the last window to close decides. A window without
+      a document changes nothing.
+  - View menu switches (shared, saved): Code Line Numbers, Render Formulas,
+    Render Mermaid Diagrams, GitHub-Style Admonitions (default: MPE callouts).
+  - File > Print... (Ctrl+P, `QPrintDialog` then `MarkdownView::Print`) and Export
+    as HTML... (Ctrl+Shift+E, suggesting `<name>.html` next to the source). Both are
+    disabled without a document. `PrintTo` and `ExportHtmlTo` are public so tests
+    skip the dialogs. The app links `PrintSupport`.
+  - Tests:
+    - `test_liteviewer_app` is now 58 tests, including 4 for settings
+      (defaults, round trip, bad values, old key names).
+    - App tests cover: view options shared and saved, zoom for new windows,
+      reopening at the scroll position, reopen off or a gone file giving a
+      welcome window, paths beating the last document, the layout (size and
+      outline) surviving close, the last document saved on open, Export HTML
+      content, Print to a real PDF (`%PDF` header), and actions disabled without
+      a document.
+    - The test `main` clears QSettings before every test (a gtest listener).
+  - Verified:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; the app test passed 5 runs in a row;
+      the smoke run exits 0.
+    - Linux Qt 5: the liteviewer tests pass and the smoke run exits 0.
+  - Not done: a manual check of the print dialog, the export dialog and the
+    restored window position on X11/Windows (Wayland ignores positions).
+- 2026-11-29: Phase 7 done, except the optional zh_CN translation (deferred:
+  the maintainer reads English only, so no one could review it).
+  - History: the pure `ReadingHistory` has back and forward stacks of
+    `ReadingLocation {path, scroll}`, capped at 100. Pushing from an empty path is
+    ignored, an identical push is not repeated, and a new navigation clears
+    Forward.
+    - Recorded: in-page `#anchor` links, `.md` links, outline jumps (the outline
+      dock now emits `headingActivated` and the window navigates), File > Open,
+      Open Recent and drops.
+    - Not recorded: startup, hand-off, Reload, live reload, and failed opens.
+    - Go > Back (`QKeySequence::Back`, Alt+Left) and Forward (Alt+Right) restore
+      the file and scroll position (`OpenFileAt`, or `SetScrollPosition` within the
+      same file).
+    - Not done: the mouse back/forward buttons.
+  - Icons:
+    - Original 24 px stroke SVGs (open, back, forward, zoom-in, zoom-out, find,
+      outline) in `resources/liteviewer.qrc`, drawn with `currentColor`.
+    - `svg_icons` replaces it with the palette's ButtonText (Active and Disabled)
+      and renders through `QSvgRenderer`, so no SVG icon-engine plugin is needed.
+      The icons are re-tinted on `PaletteChange`.
+    - App icon: `icons/mdview.svg` (a page on a blue rounded square). It is set
+      through `QApplication::setWindowIcon(AppIcon())`, plus `resources/mdview.ico`
+      (7 sizes, rendered with QtSvg and packed with PIL) and `mdview.rc` for the
+      Windows executable.
+  - Toolbar (`liteviewer_tool_bar`, not movable): Open | Back Forward | Zoom out,
+    Zoom in | Find, Outline. View > Toolbar toggles it, and its visibility is part
+    of the saved window state.
+  - Help > About mdview: version from `QLITEMD_VERSION` (`PROJECT_VERSION`), the Qt
+    runtime and build versions, MIT plus a third-party pointer to NOTICE. Also
+    About Qt.
+  - Menus: File, Edit, View, Go, Help.
+  - Focus:
+    - Library fix: `MarkdownView` now sets `setFocusProxy(html_)`. A host's
+      `view->setFocus()` used to focus the wrapper, so PageDown, arrows and Ctrl+C
+      did not reach the page. This also affects `qt_md_viewer` and observatory,
+      which call `view_->setFocus()`.
+    - New test `MarkdownViewFocusTest` in `test_markdown_view_actions`.
+    - The window focuses the page on open; the find bar hands focus back on close.
+  - Tests:
+    - `test_liteviewer_logic`: 43 tests (5 for history).
+    - `test_liteviewer_app`: 65 tests: history across files, undoing outline jumps,
+      a failed open not counting as navigation, Back/Forward enabled state,
+      toolbar icons, `TintSvg`, `AppIcon`, objectNames on our widgets (Qt's
+      untitled menu-bar overflow popup excluded), page focus on open, and the
+      Help actions.
+  - Verified:
+    - Linux Qt 6: `ctest -L MARKDOWN` 57/57; the app test passed 5 runs in a row.
+    - Linux Qt 5: the liteviewer tests and the markdown_view actions test pass.
+    - Light and dark window grabs (temporary test, since removed) show the
+      toolbar tinted from the palette and Forward greyed out.
+  - Not done:
+    - Windows `.rc` and icon build (needs the Windows build in Phase 8).
+    - A manual look at the About box.
+    - The zh_CN translation.
+- 2026-11-29: Phase 8 done (committing and the first CI run are up to the user).
+  - Install:
+    - The `Runtime` component installs `bin/mdview`; Windows runs `windeployqt`
+      on `mdview.exe`, like `qt_md_viewer`.
+    - Linux sets `INSTALL_RPATH "$ORIGIN/../lib;$ORIGIN"`.
+    - Windows development launcher: our own `run_mdview.bat.in` (CRLF) sets PATH
+      and QT_PLUGIN_PATH, does not cd, and runs `%~dp0mdview.exe`. The shared
+      `configure_run_script` stays unused because it launches `./<target>` and cds
+      into bin/.
+  - Pre-existing bug found and fixed:
+    - The prebuilt resvg, merman and ratex `.so` files have no SONAME, so every
+      Linux binary linking them (mdview, the tests, `libqlitemd_mdhtml_c.so`, SDK
+      consumers) recorded their absolute source-tree path in DT_NEEDED.
+    - Fix: `IMPORTED_NO_SONAME TRUE` on the top-level imported targets (non-Windows)
+      and in `qlitemdConfig.cmake.in` (the Linux branch now creates
+      `qlitemd::ratex` and `qlitemd::merman` imported targets), plus
+      `INSTALL_RPATH "$ORIGIN"` for `qlitemd_mdhtml_c`.
+    - Verified: no absolute NEEDED in the build or the install (Qt 6 and Qt 5). The
+      installed `mdview --smoke` exits 0 with the libraries resolved from
+      `stage/lib`. An `examples/minimal` consumer built against the stage records
+      `libratex_ffi.so`/`libmerman_ffi.so` and runs.
+  - CI (`build.yml`):
+    - Windows (both matrix rows): "Smoke mdview" from build/bin (offscreen), and
+      "Smoke installed mdview" from stage/bin after copying `qoffscreen.dll`,
+      which `windeployqt` does not deploy.
+    - Linux: "Smoke mdview", and "Smoke installed mdview", which also fails if
+      `readelf` shows an absolute NEEDED path.
+    - Existing steps already cover the tests (`-L MARKDOWN`) and clang-format
+      (apps/tests).
+    - The YAML parses; nothing has been pushed yet, so the CI run itself is
+      unverified.
+  - Docs:
+    - README and README.zh-CN: a nav link, `run_mdview.bat`, the
+      `QLITEMD_BUILD_QT_MD_LITEVIEWER` option, the corrected `QLITEMD_QT_MAJOR`
+      default (it still said Qt 5), install notes, a new "Lightweight viewer
+      (mdview)" section (CLI, single instance, features, the Linux theme and
+      portal note, the settings location), layout entries, and known limitations.
+    - CLAUDE.md: code structure for the app and tests, and a pitfall entry for
+      NO_SONAME and the install RPATH.
+    - CHANGELOG Unreleased: Added mdview; Changed focus proxy and English widget
+      messages; Fixed SONAME and RPATH.
+  - Not done (separate decisions): shipping mdview in the release or installer,
+    `.md` file associations (`.desktop` MIME entry, Windows registry), the zh_CN
+    translation, and the mouse back/forward buttons.
+- 2026-11-29: body text 14px instead of the library's 15px. It comes from
+  `resources/liteviewer.css` (qrc), which is appended to both themes with
+  `AppendThemeStyleSheet`, so the shared themes and `qt_md_viewer` are unchanged.
+  Headings scale with it (em); code stays 13px. Test: the same document lays out
+  shorter than in a bare `MarkdownView`.
+- 2026-11-30: View > Fonts (`FontsDialog`): text and code family and size,
+  previewed live in every window, restored on Cancel, saved under `fonts/*`
+  (default fields are removed, not written). The 14px default moved from
+  `resources/liteviewer.css` (deleted) to `kLiteViewerTextSizePx`, applied
+  through `MarkdownView::SetDocumentFonts`, so formulas and diagram labels
+  follow it too. Tests: settings round trip and default removal, dialog
+  preview/cancel/OK/Restore Defaults.

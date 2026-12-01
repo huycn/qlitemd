@@ -224,3 +224,6 @@ add_unit_test(
     NO_GTEST_MAIN
 )
 set_tests_properties(test_markdown_view_actions PROPERTIES TIMEOUT 120)
+# markdown_fonts.h maps settings onto the core's MdBodyFont.
+target_include_directories(test_markdown_view_actions PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/mdhtml)

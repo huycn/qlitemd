@@ -60,6 +60,8 @@ add_library(${MDHTML_TARGET} STATIC
     md_pipeline.h
     md_svg.cpp
     md_svg.h
+    md_task_list.cpp
+    md_task_list.h
     md_text.cpp
     md_text.h
     md_types.h
@@ -132,6 +134,10 @@ set_target_properties(qlitemd_mdhtml_c PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
     ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib"
 )
+if(NOT WIN32)
+    # Installed into lib/ next to the native backends it links.
+    set_target_properties(qlitemd_mdhtml_c PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
 if(TARGET qlitemd_runtime_dlls)
     add_dependencies(qlitemd_mdhtml_c qlitemd_runtime_dlls)
 endif()
