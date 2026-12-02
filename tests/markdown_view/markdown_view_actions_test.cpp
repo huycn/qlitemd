@@ -785,3 +785,43 @@ TEST(MarkdownViewLiveReloadTest, InPlaceSaveReloadsOnce) {
   QTest::qWait(600);
   EXPECT_EQ(reloaded.count(), 1);
 }
+
+// Agents and many editors save by writing a temporary file and renaming it
+// over the document, often several times in a row. That must reload once and
+// keep the reader where they were, not reopen the document at the top.
+TEST(MarkdownViewLiveReloadTest, ReplacingSaveKeepsScrollAndReloadsOnce) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("doc.md"));
+  QByteArray body;
+  for (int i = 0; i < 200; ++i) {
+    body += "Paragraph " + QByteArray::number(i) + "\n\n";
+  }
+  ASSERT_TRUE(WriteText(path, "# Before\n\n" + body));
+  MarkdownView view;
+  view.resize(600, 300);
+  view.show();
+  RenderWaiter loaded(&view);
+  ASSERT_TRUE(view.LoadFile(path));
+  ASSERT_TRUE(loaded.Wait());
+
+  auto* area = view.findChild<QAbstractScrollArea*>();
+  ASSERT_NE(area, nullptr);
+  QScrollBar* bar = area->verticalScrollBar();
+  ASSERT_GT(bar->maximum(), 1000);
+  bar->setValue(1000);
+
+  QSignalSpy reloaded(&view, &MarkdownView::documentReloaded);
+  const QString temp = dir.filePath(QStringLiteral("doc.md.tmp"));
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_TRUE(WriteText(temp, "# After\n\n" + body));
+    QFile::remove(path);
+    ASSERT_TRUE(QFile::rename(temp, path));
+    QTest::qWait(50);
+  }
+  ASSERT_TRUE(reloaded.wait(30000));
+  EXPECT_TRUE(HtmlOf(view).contains(QStringLiteral("After")));
+  EXPECT_EQ(bar->value(), 1000);
+  QTest::qWait(800);
+  EXPECT_EQ(reloaded.count(), 1);
+}

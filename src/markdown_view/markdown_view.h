@@ -297,10 +297,13 @@ class MarkdownView : public QWidget {
   void ShowMessage(const QString& text);
   void WatchCurrentFile();
   void UnwatchAll();
+  // Runs once a burst of file/folder notifications has settled.
   void OnFileChanged();
   void OnReloadTick();
-  // Re-reads the file after its folder changed; reloads only on new text.
-  void CheckFileContent();
+  // Re-reads the file; re-renders, keeping the scroll, only on new text.
+  void ReloadIfChanged();
+  // Re-watches a file that a save replaced, then reloads it in place.
+  void ReloadReplacedFile();
   void SetZoom(qreal factor);
   // 定时器到点：应用最后一档缩放
   void ApplyPendingZoom();
@@ -320,7 +323,7 @@ class MarkdownView : public QWidget {
   QFileSystemWatcher* watcher_ = nullptr;
   // "先删后建"保存时用来等文件回来，见 OnFileChanged
   QTimer* reload_timer_ = nullptr;
-  // Lets a write finish before CheckFileContent reads the file.
+  // Debounces watcher notifications before OnFileChanged reads the file.
   QTimer* settle_timer_ = nullptr;
   // 缩放合并：连续滚轮/快捷键只应用最后一档
   QTimer* zoom_timer_ = nullptr;
@@ -379,7 +382,6 @@ class MarkdownView : public QWidget {
   bool rendering_ = false;
   bool pending_notify_reload_ = false;
   bool pending_notify_viewport_ = false;
-  bool reload_notify_on_load_ = false;
   std::optional<int> pending_scroll_;
   int pending_total_ = 0;
   int pending_completed_ = 0;

@@ -87,6 +87,22 @@ TEST(MdHtmlTest, DashTaskMarkIsDropped) {
   EXPECT_NE(html.find("<li class=\"task-list-item\">"), std::string::npos);
 }
 
+TEST(MdHtmlTest, LooseTaskListKeepsCheckboxInParagraph) {
+  // A blank line between items makes the list loose, so md4c wraps each
+  // item in <p>. The box must sit inside that paragraph, as on GitHub;
+  // before it, the box takes a line of its own.
+  const MdParseResult parsed =
+      ParseMarkdown("- [x] done\n\n- [ ] todo\n  more\n", false);
+  const std::string html = Assemble(parsed, ResolveNothing);
+  EXPECT_NE(html.find("<p><span class=\"task-list-item-checkbox checked\">"
+                      "\xE2\x9C\x93</span>done"),
+            std::string::npos)
+      << html;
+  EXPECT_NE(html.find("<p><span class=\"task-list-item-checkbox\"></span>todo"),
+            std::string::npos)
+      << html;
+}
+
 TEST(MdHtmlTest, TaskListRewriteLeavesOtherInputsAlone) {
   const std::string raw =
       "<input type=\"checkbox\" class=\"task-list-item-checkbox\" "

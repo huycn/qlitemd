@@ -28,6 +28,7 @@ constexpr std::string_view kInputDropped =
     "disabled>";
 constexpr std::string_view kSpanDropped =
     "<span class=\"task-list-item-checkbox dropped\"></span>";
+constexpr std::string_view kParagraphOpen = "<p>";
 
 }  // namespace
 
@@ -47,23 +48,34 @@ std::string ApplyTaskListCheckboxes(std::string_view html) {
     }
     out.append(html.substr(pos, hit - pos));
     const std::string_view rest = html.substr(hit);
+    std::string_view span;
+    std::size_t input_size = 0;
     if (rest.substr(0, kInputChecked.size()) == kInputChecked) {
-      out.append(kSpanChecked);
-      pos = hit + kInputChecked.size();
+      span = kSpanChecked;
+      input_size = kInputChecked.size();
     } else if (rest.substr(0, kInputDropped.size()) == kInputDropped) {
-      out.append(kSpanDropped);
-      pos = hit + kInputDropped.size();
+      span = kSpanDropped;
+      input_size = kInputDropped.size();
     } else if (rest.substr(0, kInputPartial.size()) == kInputPartial) {
-      out.append(kSpanPartial);
-      pos = hit + kInputPartial.size();
+      span = kSpanPartial;
+      input_size = kInputPartial.size();
     } else if (rest.substr(0, kInputUnchecked.size()) == kInputUnchecked) {
-      out.append(kSpanUnchecked);
-      pos = hit + kInputUnchecked.size();
+      span = kSpanUnchecked;
+      input_size = kInputUnchecked.size();
     } else {
       // Raw HTML that only looks similar: leave it to the author.
       out.append(kPrefix);
       pos = hit + kPrefix.size();
+      continue;
     }
+    pos = hit + input_size;
+    // In a loose list md4c opens the item's <p> after the box, so the box
+    // would stand on a line of its own; GitHub puts it inside the paragraph.
+    if (html.substr(pos, kParagraphOpen.size()) == kParagraphOpen) {
+      out.append(kParagraphOpen);
+      pos += kParagraphOpen.size();
+    }
+    out.append(span);
   }
   out.append(html.substr(pos));
   return out;

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=qtmdview
+Name=QtMdView
 GenericName=Markdown Viewer
 Comment=Lightweight Markdown viewer
 Exec=qtmdview %F

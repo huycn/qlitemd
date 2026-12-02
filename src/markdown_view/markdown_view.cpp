@@ -142,8 +142,10 @@ namespace {
 // "先删后建"保存的等待节奏：每 100ms 看一次，最多等 5 秒
 constexpr int kReloadIntervalMs = 100;
 constexpr int kReloadMaxAttempts = 50;
-// How long a folder change must be quiet before the file is read again.
-constexpr int kSettleDelayMs = 200;
+// How long the file and its folder must be quiet before the file is read
+// again. Editors and agents often save in bursts (write, rename, touch), and
+// one reload per burst keeps the view from re-rendering mid-save.
+constexpr int kSettleDelayMs = 500;
 
 // 缩放：步进 1.1 倍，范围与上游示例一致；再大中文会糊、再小认不出字
 constexpr qreal kZoomStep = 1.1;
@@ -684,17 +686,18 @@ void MarkdownView::initSignals() {
           &MarkdownView::viewportScrolled);
 
   watcher_ = new QFileSystemWatcher(this);
-  connect(watcher_, &QFileSystemWatcher::fileChanged, this,
-          [this](const QString&) { OnFileChanged(); });
   // Qt's Windows watcher reports a file only when its modification time
   // moved, and NTFS may publish that time only when the writer closes the
   // file, after the change notification was checked and dropped. A watch on
   // the folder sees every notification, so in-place saves still reload.
+  // Both watches feed one debounce timer, so a burst of writes and renames
+  // ends in a single read of the settled file.
   settle_timer_ = new QTimer(this);
   settle_timer_->setSingleShot(true);
   settle_timer_->setInterval(kSettleDelayMs);
-  connect(settle_timer_, &QTimer::timeout, this,
-          &MarkdownView::CheckFileContent);
+  connect(settle_timer_, &QTimer::timeout, this, &MarkdownView::OnFileChanged);
+  connect(watcher_, &QFileSystemWatcher::fileChanged, settle_timer_,
+          [this](const QString&) { settle_timer_->start(); });
   connect(watcher_, &QFileSystemWatcher::directoryChanged, settle_timer_,
           [this](const QString&) { settle_timer_->start(); });
 
@@ -817,8 +820,6 @@ void MarkdownView::FlushPendingZoom() {
 }
 
 bool MarkdownView::LoadFile(const QString& path) {
-  const bool notify_reload = reload_notify_on_load_;
-  reload_notify_on_load_ = false;
   QString text;
   if (!ReadMarkdownFile(path, &text)) {
     ClearDocument();
@@ -838,7 +839,7 @@ bool MarkdownView::LoadFile(const QString& path) {
   current_file_ = path;
   base_dir_ = QFileInfo(path).absolutePath();
   WatchCurrentFile();
-  ApplyDocument(false, notify_reload);
+  ApplyDocument();
   return true;
 }
 
@@ -1821,21 +1822,25 @@ void MarkdownView::WatchCurrentFile() {
 }
 
 void MarkdownView::OnFileChanged() {
-  if (current_file_.isEmpty()) {
+  if (current_file_.isEmpty() || watcher_ == nullptr) {
     return;
   }
 
-  // 编辑器保存常是"先删后建"，watcher 会因此丢掉这个文件；等它落盘再挂回去。
-  // 单次延时重试在慢盘、大文件、改名保存的编辑器上会扑空，而扑空之后就再没有
-  // 任何机会挂回去（热重载从此静默失效），所以这里是有界轮询
-  if (watcher_ != nullptr && !watcher_->files().contains(current_file_)) {
-    if (!reload_timer_->isActive()) {
+  // 编辑器保存常是"先删后建"或"写临时文件再改名"，watcher 会因此丢掉这个
+  // 文件；文件已经回来就直接挂回去，否则有界轮询等它落盘
+  if (!watcher_->files().contains(current_file_)) {
+    if (QFile::exists(current_file_)) {
+      ReloadReplacedFile();
+    } else if (!reload_timer_->isActive()) {
       reload_attempts_ = 0;
       reload_timer_->start();
     }
     return;
   }
+  ReloadIfChanged();
+}
 
+void MarkdownView::ReloadIfChanged() {
   // 重载读不到内容时保留原样，免得存盘的一瞬间看到空白页。滚动位置也留着：
   // 一次保存就把人弹回页首，看长文档时很难受
   QString text;
@@ -1845,24 +1850,19 @@ void MarkdownView::OnFileChanged() {
         QStringLiteral("Reload failed; keeping the previous content"));
     return;
   }
+  // Folder changes are mostly other files, and one save can notify twice.
+  if (text == markdown_) {
+    return;
+  }
   markdown_ = text;
   ApplyDocument(true, true);
 }
 
-void MarkdownView::CheckFileContent() {
-  // A file that left the watch is the delete-then-create save, which
-  // OnFileChanged/OnReloadTick already handle.
-  if (current_file_.isEmpty() || watcher_ == nullptr ||
-      !watcher_->files().contains(current_file_)) {
-    return;
-  }
-  // Folder changes are mostly other files; stay quiet unless the text moved.
-  QString text;
-  if (!ReadMarkdownFile(current_file_, &text) || text == markdown_) {
-    return;
-  }
-  markdown_ = text;
-  ApplyDocument(true, true);
+void MarkdownView::ReloadReplacedFile() {
+  // The same document came back under the same path: keep caches and the
+  // scroll position, unlike LoadFile, which opens a document afresh.
+  WatchCurrentFile();
+  ReloadIfChanged();
 }
 
 void MarkdownView::OnReloadTick() {
@@ -1872,10 +1872,7 @@ void MarkdownView::OnReloadTick() {
   }
   if (QFile::exists(current_file_)) {
     reload_timer_->stop();
-    reload_notify_on_load_ = true;
-    if (!LoadFile(current_file_)) {
-      reload_notify_on_load_ = false;
-    }
+    ReloadReplacedFile();
     return;
   }
   if (++reload_attempts_ >= kReloadMaxAttempts) {
