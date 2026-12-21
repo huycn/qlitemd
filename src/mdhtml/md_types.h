@@ -91,8 +91,8 @@ struct MdMathSegment {
   bool display = false;
 };
 
-// Stable block vocabulary shared by the parser, the Qt view and the C ABI.
-// Values are part of the ABI: append only, never renumber.
+// Stable block vocabulary shared by the parser and the Qt view, whose
+// MarkdownBlockKind repeats the values.
 enum class MdBlockKind : std::uint8_t {
   kParagraph = 0,
   kHeading = 1,

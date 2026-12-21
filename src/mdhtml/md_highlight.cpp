@@ -14,8 +14,8 @@
 
 namespace {
 
-// Escapes source that was not highlighted. The apostrophe form matches the
-// themes' expectation and the previous Qt module byte for byte.
+// Escapes source that was not highlighted, like highlight.js does (including
+// the apostrophe form).
 std::string EscapeHighlighted(std::string_view text) {
   std::string out;
   out.reserve(text.size());

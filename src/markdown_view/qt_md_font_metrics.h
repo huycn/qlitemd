@@ -6,10 +6,12 @@
 
 #include "md_font_metrics.h"
 
-// Qt-backed metrics for the mdhtml core. Mirrors the measurement the old
-// Mermaid renderer used: a CJK-capable family is picked on the GUI thread,
-// QFontMetricsF runs on whichever worker calls Measure, and the fingerprint
-// matches FontFingerprint() so persistent cache keys stay stable.
+// First installed CJK-capable family, or empty when there is none. Needs
+// QGuiApplication; without one the result is empty too.
+QString PickCjkFamily();
+
+// Qt-backed metrics for the mdhtml core. A CJK-capable family is picked on the
+// GUI thread; QFontMetricsF runs on whichever worker calls Measure.
 class QtMdFontMetrics final : public MdFontMetrics {
  public:
   // Must be constructed after QGuiApplication exists (GUI thread).

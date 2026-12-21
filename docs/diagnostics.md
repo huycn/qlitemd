@@ -1,14 +1,12 @@
 # Diagnostics
 
-`MarkdownView` exposes renderer and cache counters through
-`renderer_status()`, `cache_usage()`, `last_render_timings()` and
-`render_history()`.
+`MarkdownView` exposes render counters through `renderer_status()`,
+`last_render_timings()` and `render_history()`.
 
 `MarkdownDiagnostics` has two optional switches:
 
-- `trace`: emit stage-level timing messages.
-- `dump_directory`: write intermediate HTML and payload artifacts.
+- `trace`: emit stage-level timing messages (`qt.markdown.render`).
+- `dump_directory`: write intermediate HTML and payload artifacts. The
+  environment variable `MD_MARKDOWN_DUMP` does the same.
 
-Both are off by default. The example `qt_md_viewer` displays the counters in
-its render-status dock; the dump directory must be a writable path owned
-by the caller.
+Both are off by default. The dump directory must be writable.

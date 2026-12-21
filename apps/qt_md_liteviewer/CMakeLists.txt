@@ -118,11 +118,10 @@ if(QLITEMD_INSTALL)
     endif()
 endif()
 
-# Windows development launcher (Qt DLLs on PATH). The shared
-# configure_run_script() template does not fit: it launches ./${TARGET_NAME}
-# rather than the qtmdview OUTPUT_NAME and cds into bin/, which breaks relative
-# file arguments. Linux resolves Qt through RPATH, so it needs none.
-if(WIN32 AND QLITEMD_IS_TOP_LEVEL)
+# Windows development launcher (Qt DLLs on PATH). It stays in the current
+# directory so relative file arguments work. Linux resolves Qt through RPATH,
+# so it needs none.
+if(WIN32)
     get_filename_component(_liteviewer_qt_prefix
         "${Qt${QT_VERSION_MAJOR}_DIR}/../../.." ABSOLUTE)
     file(TO_NATIVE_PATH "${_liteviewer_qt_prefix}/bin" QT_BIN_DIR)

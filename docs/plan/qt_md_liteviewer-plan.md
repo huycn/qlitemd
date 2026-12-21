@@ -298,7 +298,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
     `MarkdownView::OnReloadTick`, the widget shows its own Chinese message in the view.
 - 2026-11-29: Phase 3 done.
   - Memory baseline: README.md, `examples/avalonia_mdhtml/sample.md` and
-    `docs/plan/resvg与merman渲染后端接入方案.md`, measured 10 s after launch, offscreen.
+    `docs/plan/resvg-merman-backends.md`, measured 10 s after launch, offscreen.
     - 3 separate processes: RSS 288 MB, PSS 154 MB.
     - 1 process with 3 windows: RSS 175 MB, PSS 121 MB.
     - Saving: about 33 MB PSS (21%), or 113 MB RSS. Peak equalled steady at 10 s.
@@ -670,3 +670,7 @@ Add one line per session: date, phase, what was done, anything left half-done.
   13.5px and 15px Consolas to the same advance; and `MarkdownView` also
   watches the file's folder, because Qt's Windows watcher drops in-place
   saves whose new modification time NTFS publishes only on close.
+- 2026-12-21: the repository was reduced to `qtmdview`. `qt_md_viewer`,
+  observatory, the examples, the SDK, the C API and `build.yml`/`release.yml`
+  are gone, so mentions of them above are history. The widget's old renderers
+  are gone too; their unique tests moved to `tests/mdhtml`.

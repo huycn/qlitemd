@@ -56,6 +56,33 @@ TEST(MdFormulaTest, EmSizeScalesTheFormula) {
   }
 }
 
+TEST(MdFormulaTest, HandlesStructuredFormulas) {
+  MdFormulaEngine engine;
+  for (const char* tex :
+       {"\\sum_{i=1}^{n} x_i^2",
+        "\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}",
+        "\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}"}) {
+    for (const MdFormulaBackend mode :
+         {MdFormulaBackend::kNative, MdFormulaBackend::kQuickjs}) {
+      const MdFormulaResult first = engine.Render(tex, true, MdColor{}, mode);
+      ASSERT_TRUE(first.ok) << tex << first.error;
+      // Equal input gives equal output, or the caches would be wrong.
+      EXPECT_EQ(engine.Render(tex, true, MdColor{}, mode).svg.svg,
+                first.svg.svg);
+    }
+  }
+}
+
+// MathJax accepts much broken TeX. These only must not crash or claim success
+// without a picture.
+TEST(MdFormulaTest, MalformedTexNeverCrashes) {
+  MdFormulaEngine engine;
+  for (const char* tex : {"\\frac{", "$$$", "\\begin{matrix}", "{}{}{"}) {
+    const MdFormulaResult result = engine.Render(tex, false, MdColor{});
+    EXPECT_TRUE(!result.ok || result.svg.width > 0) << tex;
+  }
+}
+
 TEST(MdFormulaTest, EmptyTexFails) {
   MdFormulaEngine engine;
   EXPECT_FALSE(engine.Render("   ", false, MdColor{}).ok);

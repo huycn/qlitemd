@@ -1,6 +1,6 @@
-/* Markdown 预览的 Dark 主题。配色对齐 GitHub Dark：
-   正文 #c9d1d9，背景 #0d1117，代码块 #161b22。结构与 light.css 一致，
-   只改颜色；类名契约见 code_highlighter.h 与 highlight_entry.js */
+/* Dark theme of the Markdown preview. Colours follow GitHub Dark: text
+   #c9d1d9, background #0d1117, code blocks #161b22. Same structure as
+   light.css with other colours; see highlight_entry.js for the class names. */
 
 html { background-color: #0d1117; }
 
@@ -250,7 +250,7 @@ a.copy-btn {
 .mermaid-wrap { text-align: center; margin: 12px 0; }
 img.mermaid { max-width: 100%; height: auto; }
 
-/* 代码高亮：GitHub Dark 色板 */
+/* Syntax highlighting: GitHub Dark palette */
 .kw  { color: #ff7b72; }
 .ty  { color: #ff7b72; }
 .bi  { color: #d2a8ff; }
@@ -269,7 +269,7 @@ img.mermaid { max-width: 100%; height: auto; }
 .sym { color: #ffa657; }
 .op  { color: #c9d1d9; }
 
-/* MPE Callout（暗色） */
+/* MPE callouts (dark) */
 .callout {
   margin: 12px 0;
   padding: 10px 14px;

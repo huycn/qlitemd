@@ -1,5 +1,6 @@
-// qlitehtml 图片命中与选区公开入口的回归：宿主靠 imageAt() 判断右键/左键
-// 落在哪张图上，靠 clearSelection() 在搜索框清空时清掉选区。
+// Regression for qlitehtml's public image and selection functions: hosts use
+// imageAt() to find the image under a click, and clearSelection() when the find
+// box is emptied.
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QMouseEvent>

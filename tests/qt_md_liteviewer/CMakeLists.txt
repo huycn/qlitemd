@@ -1,5 +1,5 @@
-# Headless tests for qt_md_liteviewer. App sources are compiled in directly,
-# like tests/qt_md_observatory; keep the lists in sync with
+# Headless tests for qt_md_liteviewer. App sources are compiled in directly;
+# keep the lists in sync with
 # apps/qt_md_liteviewer/CMakeLists.txt.
 set(_liteviewer_dir ${PROJECT_SOURCE_DIR}/apps/qt_md_liteviewer)
 

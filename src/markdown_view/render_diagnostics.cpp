@@ -16,12 +16,12 @@ void TraceRender(const MarkdownDiagnostics& diagnostics,
   if (!diagnostics.trace) {
     return;
   }
-  // 类别是进程级的：只启用一次，不随某个视图关闭而关掉（另一个视图可能
-  // 还开着）。是否输出由各调用点的 trace 标志决定
+  // The category is process-wide: enable it once and never turn it off with a
+  // view, since another may still be tracing. Each call's trace flag decides.
   static std::once_flag category_once;
   std::call_once(category_once, [] {
-    // Q_LOGGING_CATEGORY 的访问器返回 const 引用，但底下是函数级静态对象；
-    // 打开调试级别是 setEnabled 的正当用法
+    // The Q_LOGGING_CATEGORY accessor returns a const reference to a static
+    // object; enabling its debug level is a proper use of setEnabled.
     const_cast<QLoggingCategory&>(lcMarkdownRender())
         .setEnabled(QtDebugMsg, true);
   });
@@ -31,8 +31,8 @@ void TraceRender(const MarkdownDiagnostics& diagnostics,
 namespace {
 
 QString EnsureRunDir(const QString& base_dir) {
-  // 基目录 → 本次进程的产物目录。同一目录下多次 ApplyDocument 复用同一个
-  // run 目录，文件名里带序号避免覆盖
+  // Base directory to this process's run directory. Later ApplyDocument calls
+  // reuse it; numbered file names avoid overwriting.
   static QHash<QString, QString> run_dirs;
   static int sequence = 0;
   static std::mutex mutex;
@@ -70,8 +70,9 @@ void DumpRenderArtifact(const MarkdownDiagnostics& diagnostics,
                         const QString& name, const QByteArray& data) {
   QString base_dir = diagnostics.dump_directory;
   if (base_dir.isEmpty()) {
-    // 新变量控制全部产物（含文档原文）；旧的 MD_MERMAID_DUMP 只保留
-    // mermaid 中间产物的语义，不能让设了旧变量的人意外落盘文档正文
+    // The new variable covers everything, including document text. The old
+    // MD_MERMAID_DUMP stays limited to Mermaid artifacts, so that nobody who
+    // has it set writes document text to disk by accident.
     base_dir = qEnvironmentVariable("MD_MARKDOWN_DUMP");
   }
   if (base_dir.isEmpty() && name.startsWith(QLatin1String("mermaid/"))) {

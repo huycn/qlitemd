@@ -2,11 +2,11 @@ set(MDHTML_TARGET qlitemd_mdhtml)
 
 # QuickJS is always part of the build: highlight.js, mermaid.js and the
 # MathJax formula builds all use it. Payloads are qjsc bytecode, generated per
-# build directory just like the Qt module's copy.
+# build directory because it is tied to the QuickJS version and word size.
 set(MDHTML_QUICKJS_SOURCES "")
 if(NOT TARGET qjsc)
     message(FATAL_ERROR
-        "qlitemd_mdhtml 需要 qjsc：请确认 quickjs-ng 在 src/mdhtml 之前加入")
+        "qlitemd_mdhtml needs qjsc: add quickjs-ng before src/mdhtml")
 endif()
 set(MDHTML_BYTECODE_DIR "${CMAKE_CURRENT_BINARY_DIR}/bytecode")
 set(MDHTML_BYTECODE_SRCS "")
@@ -110,38 +110,3 @@ if(MSVC)
 endif()
 
 add_library(qlitemd::mdhtml ALIAS ${MDHTML_TARGET})
-
-# Shared C ABI library for non-C++ hosts (C#, Rust, ...). It compiles the C
-# API translation unit itself so the exported symbols get the API macros;
-# the implementation links the static C++ core.
-add_library(qlitemd_mdhtml_c SHARED
-    mdhtml_c.cpp
-    mdhtml_c.h
-)
-target_link_libraries(qlitemd_mdhtml_c PRIVATE ${MDHTML_TARGET})
-target_compile_features(qlitemd_mdhtml_c PRIVATE cxx_std_17)
-target_compile_definitions(qlitemd_mdhtml_c PRIVATE
-    MDHTML_SHARED
-    MDHTML_BUILD
-    "MDHTML_VERSION_STRING=\"${PROJECT_VERSION}\"")
-target_compile_definitions(qlitemd_mdhtml_c INTERFACE MDHTML_SHARED)
-set_target_properties(qlitemd_mdhtml_c PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-    OUTPUT_NAME qlitemd_mdhtml_c
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
-    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
-    ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib"
-)
-if(NOT WIN32)
-    # Installed into lib/ next to the native backends it links.
-    set_target_properties(qlitemd_mdhtml_c PROPERTIES INSTALL_RPATH "$ORIGIN")
-endif()
-if(TARGET qlitemd_runtime_dlls)
-    add_dependencies(qlitemd_mdhtml_c qlitemd_runtime_dlls)
-endif()
-if(MSVC)
-    target_compile_options(qlitemd_mdhtml_c PRIVATE /utf-8 /W4 /WX- /EHsc)
-endif()
-add_library(qlitemd::mdhtml_c ALIAS qlitemd_mdhtml_c)

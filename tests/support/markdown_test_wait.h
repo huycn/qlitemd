@@ -6,7 +6,8 @@
 
 #include "markdown_view.h"
 
-// 必须先构造 waiter 再触发渲染，否则缓存命中/空文档的同步提交信号会漏掉
+// Create the waiter before triggering a render, or the synchronous commit of a
+// cache hit or an empty document is missed.
 class RenderWaiter {
  public:
   explicit RenderWaiter(MarkdownView* view)

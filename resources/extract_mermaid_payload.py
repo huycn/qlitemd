@@ -1,37 +1,43 @@
-# Mermaid 载荷的重建配方（本目录三份 JS 都是从 mermaidx-0.9.5 取来的）。
+# How to rebuild the Mermaid payloads (three JS files in this directory, all
+# taken from mermaidx-0.9.5).
 #
-# 为什么入库：三份都是纯 JS、与平台无关，渲染时由 qjsc 在构建期编成字节码
-# （见 src/markdown/CMakeLists.txt），部署不用跟着拷文件，两个平台也不用各装
-# 一套 node。代价是不可读、不可 review，所以配方必须一起提交。
+# They are in the repository because they are plain JS and the same on every
+# platform. qjsc compiles them to bytecode at build time (see
+# src/mdhtml/CMakeLists.txt), so nothing has to be shipped beside the program
+# and no platform needs node. They cannot be read or reviewed, though, so this
+# recipe comes with them.
 #
-#   mermaid.js     官方 mermaid bundle（内含 mermaid 11.16.0）  3565102 字节
-#   dom_shim.js    假的 DOM/SVG 环境                            53972 字节
-#   path_bbox.js   mermaidx 的 PATH_BBOX_JS 常量                 4823 字节
+#   mermaid.js     official bundle (contains mermaid 11.16.0)  3565102 bytes
+#   dom_shim.js    fake DOM/SVG environment                      53972 bytes
+#   path_bbox.js   mermaidx's PATH_BBOX_JS constant               4823 bytes
 #
-# 为什么不直接 import mermaidx：它会拉可选依赖（termaid 等），只为抠一段字符串
-# 不值得装整个包；PATH_BBOX_JS 在 path_bbox.py 里就是个 r"""...""" 常量。
+# Why not import mermaidx: it pulls in optional dependencies such as termaid,
+# too much for one string. PATH_BBOX_JS is just an r"""...""" constant in
+# path_bbox.py.
 #
-# 用法（升级 mermaidx 时）：
-#   python extract_mermaid_payload.py <mermaidx 目录>          # 重新生成
-#   python extract_mermaid_payload.py <mermaidx 目录> --check  # 只对哈希
+# Usage, when upgrading mermaidx:
+#   python extract_mermaid_payload.py <mermaidx dir>          # regenerate
+#   python extract_mermaid_payload.py <mermaidx dir> --check  # hashes only
 #
-# 注意：mermaid 的版本看 bundle 里的 version:"11.x.y"，不是 mermaidx 的版本号，
-# 两者独立升级。
+# The Mermaid version is the version:"11.x.y" in the bundle, not mermaidx's own
+# version; the two are upgraded independently.
 #
-# 换行：上游 mermaidx 的这三份就是 CRLF（mermaidx 的 .py 也是 CRLF），本目录
-# 照搬不改字节，所以 .gitattributes 里给它们标了 -text —— 不标的话 git 会把仓库
-# 里存成 LF、两个平台 checkout 出不同字节，下面的哈希在两个平台上就对不上。
-# 读文件一律用 bytes（read_bytes / read_bytes().decode()），别用 read_text()：
-# 它会做 universal newlines，把 CRLF 悄悄变成 LF。
+# Line endings: these three files are CRLF in mermaidx (so are its .py files)
+# and are copied unchanged, which is why .gitattributes marks them -text.
+# Without that git would store LF and check out different bytes per platform,
+# and the hashes below would not match. Always read files as bytes (read_bytes,
+# or read_bytes().decode()), never with read_text(), whose universal newlines
+# silently turn CRLF into LF.
 
 import hashlib
 import pathlib
 import re
 import sys
 
-# path_bbox.js 是 LF（4690 字节）：上游那个 JS 字面量本身是 LF。上游示例里
-# 那份是 4823 字节的 CRLF，因为它是用 PowerShell 的 write_text() 写出来的，
-# 会被翻成 \r\n —— 以字面量为准，别照抄示例那份的字节数。
+# path_bbox.js is LF (4690 bytes), like the JS literal it comes from. The copy
+# in the upstream example is CRLF with 4823 bytes because write_text() on
+# Windows turned its line endings into \r\n. The literal is what counts; do not
+# copy the example's size.
 EXPECTED = {
     "mermaid.js": "1dd12fadbfa258c3ac600e9e7f1d6a3d",
     "dom_shim.js": "d8d380c55772e2868cdd075d4c42a5c5",
@@ -51,31 +57,31 @@ def build(mermaidx: pathlib.Path) -> dict[str, bytes]:
         "mermaid.js": (assets / "mermaid.js").read_bytes(),
         "dom_shim.js": (assets / "dom_shim.js").read_bytes(),
     }
-    # read_bytes + decode：保住 CRLF（read_text 会顺手转成 LF）
+    # read_bytes + decode keeps CRLF (read_text would turn it into LF).
     py = (mermaidx / "mermaidx" / "path_bbox.py").read_bytes().decode("utf-8")
     match = re.search(r'PATH_BBOX_JS\s*=\s*r?"""(.*?)"""', py, re.S)
     if match is None:
-        raise SystemExit("path_bbox.py 里没找到 PATH_BBOX_JS 常量，上游可能改结构了")
+        raise SystemExit("PATH_BBOX_JS not found in path_bbox.py; upstream may have changed")
     payload["path_bbox.js"] = match.group(1).encode("utf-8")
     return payload
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print(__doc__ or "用法见本文件头部注释")
+        print(__doc__ or "Usage: see the comment at the top of this file")
         return 2
     check_only = "--check" in sys.argv
     mermaidx = pathlib.Path(sys.argv[1]).resolve()
     if not mermaidx.is_dir():
-        raise SystemExit(f"不是目录：{mermaidx}")
+        raise SystemExit(f"Not a directory: {mermaidx}")
 
     payload = build(mermaidx)
     bad = 0
     for name, data in payload.items():
         digest = md5(data)
         expected = EXPECTED.get(name)
-        state = "OK" if digest == expected else "变了"
-        print(f"{name:16} {len(data):>9} 字节  md5={digest}  [{state}]")
+        state = "OK" if digest == expected else "CHANGED"
+        print(f"{name:16} {len(data):>9} bytes  md5={digest}  [{state}]")
         if digest != expected:
             bad += 1
             if check_only:
@@ -83,7 +89,7 @@ def main() -> int:
         if not check_only:
             (HERE / name).write_bytes(data)
     if bad and check_only:
-        print("哈希与仓库里的不一致：确认是有意升级再重跑（去掉 --check）")
+        print("Hashes differ from the repository: rerun without --check if you mean to upgrade")
         return 1
     return 0
 

@@ -64,6 +64,21 @@ Release for details.
   reading column set `.md-page { max-width: ...; margin: 0 auto; }` (as
   `qt_md_viewer`'s reading-width setting already does).
 
+### Removed
+
+- This repository now contains only `qtmdview` and the code it uses. Gone are
+  `qt_md_viewer`, `qt_md_observatory`, the shell demos and the examples, with
+  their dependencies FluentUI, QWindowKit and qmsetup; the Windows installer
+  and the upstream release workflows.
+- The SDK: the `Development` install component, the CMake package config, the
+  Qt source package and the shared C API (`qlitemd_mdhtml_c`). The core and
+  the widget are now internal libraries.
+- The CMake options `QLITEMD_BUILD_QT_MD_VIEWER`,
+  `QLITEMD_BUILD_QT_MD_OBSERVATORY`, `QLITEMD_BUILD_QT_MD_LITEVIEWER`,
+  `QLITEMD_BUILD_QT_WIDGET`, `QLITEMD_BUILD_SHELL_DEMOS` and
+  `QLITEMD_CORE_ONLY`; `qtmdview` is always built.
+- The widget's old renderers, which duplicated the core. Output is unchanged.
+
 ### Fixed
 
 - An image that cannot be shown (a remote `http(s)` URL, which the viewer
@@ -221,7 +236,7 @@ Release for details.
 
 ### Added
 
-- File menu and quick-open gained "卸载工作区": it saves the reading
+- File menu and quick-open gained "Unload workspace": it saves the reading
   position, clears the workspace and returns to the welcome page; recent
   files, bookmarks and positions survive and the next start does not
   restore the old workspace.

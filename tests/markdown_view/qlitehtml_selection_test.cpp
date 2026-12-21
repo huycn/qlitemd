@@ -1,5 +1,6 @@
-// 选择边界的回归：空行不是独立元素，而是块之间的 margin。光标落在
-// margin/容器上时，不能把整个 .md-page/body 当成"整个元素已选中"。
+// Regression for selection edges: a blank line is no element but the margin
+// between blocks. With the cursor on a margin or container, the whole .md-page
+// or body must not count as selected.
 #include <QApplication>
 #include <QColor>
 #include <QImage>

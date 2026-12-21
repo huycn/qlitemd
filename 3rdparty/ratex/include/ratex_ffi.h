@@ -3,9 +3,10 @@
 
 #include <stddef.h>
 
-// RaTeX 的 C ABI。上游 0.1.15 只有 display list JSON，SVG 导出是本地补丁
-// 增加的（见 patches/ratex/0001-add-svg-ffi.patch）。结构体布局必须与
-// Rust 侧逐字段一致；新增字段一律追加在末尾，并用 struct_size 做能力发现。
+// C ABI of RaTeX. Upstream 0.1.15 only offers display list JSON; SVG export
+// comes from a local patch (see patches/ratex/0001-add-svg-ffi.patch). The
+// structs must match the Rust side field by field. Add new fields at the end
+// only; struct_size tells which ones the caller knows.
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,33 +19,33 @@ typedef struct RatexColor {
 } RatexColor;
 
 typedef struct RatexOptions {
-  // 调用方必须填 sizeof(RatexOptions)；小于本结构体时只读已覆盖的字段
+  // Must be sizeof(RatexOptions); if smaller, only the covered fields are read.
   size_t struct_size;
-  // 0 = inline（text style），1 = display（display style）
+  // 0 = inline (text style), 1 = display (display style)
   int display_mode;
-  // NULL = 默认黑色
+  // NULL = black
   const RatexColor* color;
-  // 以下字段由本地补丁追加；struct_size 未覆盖时用默认值
-  double font_size;     // 用户单位/em，默认 40
-  double padding;       // 四周留白，默认 4
-  double stroke_width;  // 未填充路径的线宽，默认 1.5
+  // Added by the local patch; defaults apply when struct_size excludes them.
+  double font_size;     // User units per em, default 40
+  double padding;       // Space on all sides, default 4
+  double stroke_width;  // Line width of unfilled paths, default 1.5
 } RatexOptions;
 
 typedef struct RatexResult {
-  // 成功时是以 NUL 结尾的 UTF-8 SVG；用 ratex_free_display_list 释放
+  // NUL-terminated UTF-8 SVG on success; free with ratex_free_display_list.
   char* data;
-  // 0 = 成功
+  // 0 = success
   int error_code;
 } RatexResult;
 
-// 解析 TeX 并直接渲染为独立 SVG（字形已转成 <path>，颜色烘进 fill）。
-// 失败返回 error_code != 0，错误文本见 ratex_get_last_error（线程局部）。
+// Parses TeX and renders a standalone SVG (glyphs as <path>, colour in fill).
+// On failure error_code != 0; ratex_get_last_error has the text (thread-local).
 RatexResult ratex_render_svg(const char* latex, const RatexOptions* opts);
 
-// 释放 ratex_render_svg / ratex_parse_and_layout 返回的字符串
+// Frees a string returned by ratex_render_svg or ratex_parse_and_layout.
 void ratex_free_display_list(char* ptr);
 
-// 最近一次失败的原因；线程局部，返回的指针在下次调用前有效
+// Reason of the last failure; thread-local, valid until the next call.
 const char* ratex_get_last_error(void);
 
 #ifdef __cplusplus

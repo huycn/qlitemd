@@ -12,12 +12,15 @@
 
 #include <gtest/gtest.h>
 
-// "复制按钮"链路里属于本模块的那一段：copy: 链接 → 要复制的原文。
+// This module's part of the "Copy" button: from a copy: link to the source to
+// copy.
 //
-// 为什么只钉这一段：代码块是 qlitehtml 自绘的，合成鼠标事件到不了它的
-// 链接命中判定。"点击 → linkClicked 信号"是 qlitehtml 的既有能力（内链
-// 跳转一直在用）；信号之后的拦截与查表是本模块写的，所以在这一层钉死。
-// 控件侧的接线（把回调挂上、每次换文档重建表）由人工确认。
+// Only this part, because qlitehtml paints code blocks itself and synthetic
+// mouse events never hit the link. The step from click to linkClicked is
+// qlitehtml's own and already used by links within the page; catching the
+// signal and looking up the source is ours. The wiring in the widget
+// (connecting the callback, rebuilding the table per document) is checked by
+// hand.
 namespace {
 
 const QHash<QString, QString> kBlocks = {
@@ -32,14 +35,15 @@ TEST(MarkdownViewCopyTest, ResolvesRegisteredIdToRawSource) {
             QStringLiteral("print(2)\n"));
 }
 
-// 查不到的 id（旧文档的链接、手改过的 HTML）返回空串：调用方据此不动剪贴板，
-// 宁可没反应，也不能把用户剪贴板里原来的东西清掉
+// An unknown id (a link from an old document, edited HTML) gives an empty
+// string, and the caller leaves the clipboard alone instead of clearing it.
 TEST(MarkdownViewCopyTest, UnknownIdYieldsEmpty) {
   EXPECT_TRUE(
       CopyTextForLink(QUrl(QStringLiteral("copy:99")), kBlocks).isEmpty());
 }
 
-// 非 copy: 的链接不是复制按钮，一律返回空串（由调用方转发给宿主）
+// Other links are not copy buttons: always empty, and the caller forwards them
+// to the host.
 TEST(MarkdownViewCopyTest, OtherSchemesYieldEmpty) {
   EXPECT_TRUE(
       CopyTextForLink(QUrl(QStringLiteral("https://example.com/")), kBlocks)
@@ -48,9 +52,9 @@ TEST(MarkdownViewCopyTest, OtherSchemesYieldEmpty) {
                   .isEmpty());
 }
 
-// ---------- 资源回调的两道闸（ReadResourceForUrl） ----------
+// ---------- The two guards of ReadResourceForUrl ----------
 
-// 正常路径：文档目录内的图片照读
+// Normal case: an image inside the document's directory is read.
 TEST(MarkdownViewResourceTest, ReadsFileInsideBaseDir) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
@@ -65,8 +69,8 @@ TEST(MarkdownViewResourceTest, ReadsFileInsideBaseDir) {
   EXPECT_EQ(data, QByteArray("PNG"));
 }
 
-// 文档目录之外的文件拒绝读：<img src="/etc/passwd"> 或 file:///…/.ssh/id_rsa
-// 不该被塞进文档
+// Files outside the document's directory are refused: <img src="/etc/passwd">
+// or file:///.../.ssh/id_rsa must not end up in the document.
 TEST(MarkdownViewResourceTest, RejectsFileOutsideBaseDir) {
   QTemporaryDir base;
   QTemporaryDir other;
@@ -79,7 +83,7 @@ TEST(MarkdownViewResourceTest, RejectsFileOutsideBaseDir) {
   }
   EXPECT_TRUE(
       ReadResourceForUrl(QUrl::fromLocalFile(secret), base.path()).isEmpty());
-  // 前缀相同但不是子目录（/a/b 与 /a/bc）也不许放行
+  // A shared prefix that is not a parent (/a/b and /a/bc) is refused too.
   const QString trick = base.path() + QStringLiteral("x/evil.png");
   QDir().mkpath(QFileInfo(trick).absolutePath());
   {
@@ -91,7 +95,7 @@ TEST(MarkdownViewResourceTest, RejectsFileOutsideBaseDir) {
       ReadResourceForUrl(QUrl::fromLocalFile(trick), base.path()).isEmpty());
 }
 
-// 没有基准目录：本地文件一律拒绝（只能吃 data: URI）
+// Without a base directory every local file is refused (only data: URIs work).
 TEST(MarkdownViewResourceTest, RejectsLocalFileWithoutBaseDir) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
@@ -105,7 +109,7 @@ TEST(MarkdownViewResourceTest, RejectsLocalFileWithoutBaseDir) {
       ReadResourceForUrl(QUrl::fromLocalFile(image), QString()).isEmpty());
 }
 
-// data: URI 在 16MB 解码量内正常解
+// A data: URI of up to 16 MB is decoded.
 TEST(MarkdownViewResourceTest, DecodesSmallDataUri) {
   const QByteArray png("PNGDATA");
   const QUrl url(QStringLiteral("data:image/png;base64,") +
@@ -113,9 +117,10 @@ TEST(MarkdownViewResourceTest, DecodesSmallDataUri) {
   EXPECT_EQ(ReadResourceForUrl(url, QString()), png);
 }
 
-// 超大 data: URI 拒绝解码：恶意 md 塞 GB 级 base64 会在解码那刻吃满内存
+// A huge data: URI is not decoded: gigabytes of base64 in a malicious document
+// would fill the memory.
 TEST(MarkdownViewResourceTest, RejectsOversizedDataUri) {
-  // 编码后 23MB 多，超过 (16MB/3+1)*4 的闸
+  // Over 23 MB encoded, above the limit of (16MB/3+1)*4.
   QString big = QStringLiteral("data:image/png;base64,");
   big += QString(23 * 1024 * 1024, QLatin1Char('A'));
   EXPECT_TRUE(ReadResourceForUrl(QUrl(big), QString()).isEmpty());

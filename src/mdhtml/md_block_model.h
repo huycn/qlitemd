@@ -6,9 +6,9 @@
 
 #include "md_types.h"
 
-// Structural block model for hosts that need more than HTML: instruments,
-// section segmentation and the C ABI. The collector runs a second md_parse
-// pass over the same source md_html sees, so both views agree.
+// Structural block model for hosts that need more than HTML. The collector runs
+// a second md_parse pass over the same source md_html sees, so both views
+// agree.
 struct MdBlockCollectOptions {
   // Post-math-expansion source (formulas already replaced by placeholders).
   std::string_view source;

@@ -25,18 +25,20 @@ class QFileSystemWatcher;
 class QLiteHtmlWidget;
 class QPrinter;
 
-// copy: 链接（代码块"复制"按钮）→ 要复制的原文；不是 copy: 或表里查不到
-// 返回空串。抽成自由函数是为了可测：代码块由 qlitehtml 自绘，合成鼠标
-// 事件到不了链接命中判定；"信号之后"的拦截与查表才是本模块的逻辑。
-// 空串 = 别动剪贴板（宁可没反应，也不能把用户剪贴板里原来的东西清掉）
+// Maps a copy: link (a code block's "Copy" button) to the source to copy.
+// Returns empty for other links and unknown ids; the caller then leaves the
+// clipboard alone instead of clearing what the user had there. A free function
+// so it can be tested: qlitehtml paints code blocks itself, so synthetic mouse
+// events cannot reach the link.
 QString CopyTextForLink(const QUrl& url, const QHash<QString, QString>& blocks);
 
-// 资源回调：图片/公式图的 URL → 字节。两道闸：
-//  - data: URI 只认 PNG，解码量上限 16MB（恶意 md 塞 GB 级 base64 会在
-//    解码那一刻吃满内存）；
-//  - 本地文件必须落在 base_dir 之内（文档里写 <img src="/etc/passwd"> 或
-//    file:///…/.ssh/id_rsa 不该被读出来）。比对 canonical 路径，符号链接
-//    按解析后的位置算；base 为空时本地文件一律拒绝
+// Resource callback: the bytes behind an image or formula URL, with two guards:
+// - data: URIs must be PNG and decode to at most 16 MB, or a malicious document
+//   could fill the memory with gigabytes of base64.
+// - Local files must be inside base_dir, so <img src="/etc/passwd"> or
+//   file:///.../.ssh/id_rsa is not read. Canonical paths are compared, so
+//   symlinks count by their target. With an empty base, every local file is
+//   refused.
 QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir);
 
 // Swaps every <img> that ReadResourceForUrl would refuse (remote URLs, local
@@ -48,8 +50,9 @@ QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir);
 QString ReplaceUnloadableImages(const QString& html, const QString& base_dir,
                                 QVector<QUrl>* failed_urls);
 
-// 由渲染器缓存 key 生成稳定的图片 token（mj:f/<sha256> / mj:m/<sha256>）。
-// 抽成自由函数是为了可测：token 形态与 qlitehtml 解析出的 QUrl 必须对得上
+// Makes a stable image token (mj:f/<sha256> or mj:m/<sha256>) from a render
+// key. A free function so it can be tested: the token has to match the QUrl
+// that qlitehtml parses from it.
 QString MakeImageToken(const QString& prefix, const QString& cache_key);
 
 enum class MarkdownImageKind {
@@ -57,36 +60,37 @@ enum class MarkdownImageKind {
   kMermaid,
 };
 
-// 公式/Mermaid 图片对应的源码。普通图片没有这个信息
+// Source of a formula or Mermaid image. Ordinary images have none.
 struct MarkdownImageInfo {
   MarkdownImageKind kind = MarkdownImageKind::kFormula;
   QString source;
   bool display = false;
 };
 
-// 当前文档 pin 住的图片：位图供 provider 绘制；png_bytes 非空时导出直写
-// （worker 编的那次 PNG 就是落盘那次），为空（跨代缓存命中路径）则导出
-// 回退 QPixmap 重编码
+// An image pinned by the current document. The provider paints the pixmap.
+// Export writes png_bytes unchanged (the PNG the worker encoded, also stored on
+// disk), or re-encodes the pixmap when they are empty.
 struct PinnedImage {
   QPixmap pixmap;
   QByteArray png_bytes;
 };
 
-// Markdown 预览控件：加载 .md、套内置样式渲染、跟随文件变化重载。
-// 只做"渲染"这一件事——链接点击原样抛出（copy: 的代码块复制链接除外，那
-// 是控件内部能力：查表放剪贴板，见 ApplyDocument）；本地 .md 是自开还是
-// 交给系统浏览器是宿主的策略；qlitehtml 的类型不出现在本头文件里，换渲染
-// 后端不动调用方。
+// Markdown preview widget: loads a .md file, renders it with the built-in
+// styles and reloads it when the file changes. It only renders. Link clicks are
+// passed on as they are, except copy: links, which it handles itself (see
+// ApplyDocument); whether a local .md opens here or elsewhere is up to the
+// host. No qlitehtml types appear in this header, so the backend can change
+// without touching callers.
 //
-// 内置交互：Ctrl+滚轮 / Ctrl+= / Ctrl+- 缩放（0.3~5.0）、Ctrl+0 复位、
-// Ctrl+C 复制选中文本（QAbstractScrollArea 的默认按键处理会吞掉 Copy，
-// 必须拦）。
+// Built-in interaction: Ctrl+wheel, Ctrl+= and Ctrl+- zoom (0.3 to 5.0), Ctrl+0
+// resets it, Ctrl+C copies the selection (it must be intercepted because
+// QAbstractScrollArea's default key handling swallows Copy).
 class MarkdownView : public QWidget {
   Q_OBJECT
 
  public:
-  // 查找选项。自定义而不用 QTextDocument::FindFlags——宿主不该为了几个
-  // 枚举值把 QTextDocument 拉进编译单元
+  // Find options. Not QTextDocument::FindFlags: a host should not have to pull
+  // in QTextDocument for a few enum values.
   enum FindFlag {
     FindNoFlag = 0,
     FindBackward = 1,
@@ -97,77 +101,91 @@ class MarkdownView : public QWidget {
   explicit MarkdownView(QWidget* parent = nullptr);
   ~MarkdownView() override;
 
-  // 从磁盘加载，成功返回 true。基准 URL 取文件所在目录，相对路径的图片与
-  // 链接据此解析；失败时视图内提示原因，并回到"没有文档"的状态
+  // Loads from disk; true on success. The file's directory is the base URL for
+  // relative images and links. On failure the view shows the reason and goes
+  // back to having no document.
   bool LoadFile(const QString& path);
-  // 直接给文本。基准 URL 就是 base_dir（空 = 没有基准），不给上一份文档的目录
-  // 留后门——否则相对图片会悄悄按上次那个目录解析
+  // Sets the text directly. The base URL is exactly base_dir (empty = none),
+  // never the previous document's directory, or relative images would silently
+  // resolve against it.
   void SetContent(const QString& markdown, const QString& base_dir);
-  // 立即换成一段占位页，不改已提交文档的状态；下一次提交整体覆盖。
-  // 换文档/换主题耗时时先给用户明确反馈，避免旧页面看起来像没响应
+  // Shows a placeholder page at once without changing the committed document's
+  // state; the next commit replaces it. Gives feedback while a slow document or
+  // theme change runs, so the old page does not look frozen.
   void ShowPlaceholder(const QString& text);
-  // 最后已提交的文件；派发中的新文件在 renderFinished 后才可见
+  // The last committed file; a new file shows up here after renderFinished.
   QString current_file() const { return committed_file_; }
-  // 两种载入都算"有文档"：LoadFile 落 current_file_，SetContent 只落
-  // markdown_——只查后者的话文本直载后这里恒为 false
-  // 只反映最后已提交代；渲染中的新文档要等 renderFinished
+  // Both ways of loading count: LoadFile sets current_file_, SetContent only
+  // sets markdown_, so checking the file alone would always give false after
+  // SetContent. Reflects the last commit only; a document still rendering
+  // counts from renderFinished.
   bool has_document() const { return has_committed_; }
-  // 是否有一代正在解析/渲染；宿主据此避免在旧文档上做即时滚动
+  // Whether a generation is being parsed or rendered. Hosts use it to avoid
+  // scrolling the old document.
   bool is_rendering() const { return rendering_; }
-  // 正在渲染的目标文件（SetContent 无文件时为空）
+  // The file being rendered (empty for SetContent without a file).
   QString pending_file() const {
     return rendering_ ? current_file_ : QString();
   }
-  // 取消当前派发；旧结果会被 request_id 过滤，worker 本身仍会跑完
+  // Cancels the current dispatch. Its results are filtered by request_id; the
+  // workers themselves still finish.
   void CancelPendingRender();
 
-  // 滚到页内锚点：用户写的是 slug（`#标题`），这里经内部的 slug→id 表换成
-  // 元素再滚；查不到就原样透传（手写的 <a name="x"> 那类归 litehtml 自己找）
+  // Scrolls to an anchor in the page. The user writes a slug (#title), which is
+  // mapped to an element id here. An unknown slug is passed through, so that
+  // litehtml can find hand-written ones like <a name="x">.
   void ScrollToAnchor(const QString& anchor);
 
-  // 查找并选中命中处（找到会滚过去）。wrapped 非空时被写成"本次是否绕回了
-  // 开头"（每次调用都会写——控件本体只在绕回时写，见实现），宿主拿它提示
-  // "已到末尾"。返回 false = 没有命中，选区不动。
-  // incremental=true 从当前选区开头找，供"边打字边找"使用；默认 false 从
-  // 选区末尾找下一个，适合 F3/回车
+  // Finds and selects a match, scrolling to it. When wrapped is not null, every
+  // call sets it to whether the search wrapped around to the start, so the host
+  // can say so. Returns false when there is no match and leaves the selection
+  // alone. incremental=true searches from the start of the selection, for
+  // find-as-you-type; the default searches from its end, for F3 or Enter.
   bool FindText(const QString& text, FindFlags flags, bool* wrapped = nullptr,
                 bool incremental = false, int* match_index = nullptr,
                 int* match_count = nullptr);
-  // 清掉查找/鼠标选区；搜索框清空时由宿主调用
+  // Clears the find or mouse selection; hosts call it when the find box is
+  // emptied.
   void ClearSelection();
-  // 卸载当前文档：取消进行中的渲染、停掉 watchdog、current_file 清空，
-  // has_document 变 false。已提交的 HTML 留在屏幕上直到宿主切换显示
+  // Unloads the document: cancels a running render, stops the file watcher,
+  // clears current_file, and has_document becomes false. The committed HTML
+  // stays on screen until the host shows something else.
   void ClearDocument();
   bool has_selection() const;
-  // 导出 HTML + 同名资源目录。图片复制/嵌入规则见实现与设计文档；
-  // 渲染中或没有已提交文档时返回 false
+  // Exports HTML plus a resource folder of the same name; see the
+  // implementation for which images are copied or embedded. Returns false while
+  // rendering or without a committed document.
   bool ExportHtml(const QString& html_path, QString* error = nullptr) const;
-  // 图片 URL 的像素。支持 mj: token、data: PNG 和文档目录内的本地图片；
-  // 远程图片返回空 QPixmap
+  // Pixels of an image URL: mj: tokens, data: PNGs and local images inside the
+  // document's directory. Remote images give a null QPixmap.
   QPixmap ImagePixmap(const QUrl& url) const;
-  // mj: 图片对应的源码；普通图片返回 nullopt
+  // Source of an mj: image; nullopt for ordinary images.
   std::optional<MarkdownImageInfo> ImageInfo(const QUrl& url) const;
-  // 当前文档的公式/Mermaid 图片 URL，可直接传给 ImagePixmap/ImageInfo。
-  // 宿主用它提供键盘访问入口；普通 <img> 不在其中
+  // URLs of the document's formula and Mermaid images, ready for ImagePixmap
+  // and ImageInfo. Hosts use them for keyboard access. Ordinary <img> images
+  // are not included.
   QVector<QUrl> GeneratedImageUrls() const;
-  // 打印/导出 PDF：QPrinter 由宿主自备（本控件不碰文件系统与输出格式）。
-  // 控件按 print 媒体重排一遍再逐页绘制——分页是按页高切片的，跨页的长
-  // 元素会被切在页缝上
+  // Prints, or exports a PDF. The host provides the QPrinter; this widget does
+  // not deal with files or output formats. The page is laid out again for print
+  // media and painted page by page. Pages are slices of the layout, so a long
+  // element can be cut at a page break.
   void Print(QPrinter* printer);
 
-  // 代码块行号（默认关）；切换后若有文档立即重渲染并保留滚动位置
+  // Code block line numbers (off by default). Changing it re-renders the
+  // document and keeps the scroll position.
   void SetCodeLineNumbers(bool enabled);
   bool code_line_numbers() const { return code_line_numbers_; }
-  // 公式/Mermaid 渲染（默认开）。关闭时不传对应 sink：$…$ 原样显示、
-  // mermaid 围栏退回代码块，且不会触发 JS 载荷加载
+  // Formula and Mermaid rendering (on by default). When off, $...$ is shown as
+  // it is, mermaid fences become code blocks, and no JS payload is loaded.
   void SetFormulaRenderingEnabled(bool enabled);
   bool formula_rendering_enabled() const { return formula_rendering_enabled_; }
   void SetMermaidRenderingEnabled(bool enabled);
   bool mermaid_rendering_enabled() const { return mermaid_rendering_enabled_; }
-  // Mermaid 引擎的运行时选择；切换后有文档立即重渲染并保留滚动。
+  // Mermaid engine. Changing it re-renders the document and keeps the scroll
+  // position.
   void SetMermaidBackend(MarkdownMermaidBackend backend);
   MarkdownMermaidBackend mermaid_backend() const { return mermaid_backend_; }
-  // 公式引擎的运行时选择；切换后同样立即重渲染并保留滚动。
+  // Formula engine. Changing it re-renders the document the same way.
   void SetFormulaBackend(MarkdownFormulaBackend backend);
   MarkdownFormulaBackend formula_backend() const { return formula_backend_; }
   // Text and code fonts (default: the theme's). Applied on top of any theme
@@ -180,108 +198,117 @@ class MarkdownView : public QWidget {
   // the marker is the callout title, matching Markdown Preview Enhanced.
   void SetAdmonitionMode(MarkdownAdmonitionMode mode);
   MarkdownAdmonitionMode admonition_mode() const { return admonition_mode_; }
-  // 主题（默认 Light）：样式表、公式前景色、Mermaid 主题一起切。切换后
-  // 有文档立即重渲染并保留滚动；缓存按 key 自然隔离，不清空。
-  // MD_MARKDOWN_CSS 生效时 CSS 保持覆盖文件（theme 对样式表无效），只切
-  // 公式/Mermaid 配色，可能配色错位——切换时打一次 qWarning
+  // Theme (Light by default): switches the stylesheet, formula colour and
+  // Mermaid theme together, re-renders and keeps the scroll position. Caches
+  // need no clearing because the theme is part of the key. When MD_MARKDOWN_CSS
+  // is active, that file stays the CSS and only formulas and Mermaid change, so
+  // colours may not match; switching then logs one qWarning.
   void SetTheme(MarkdownTheme theme);
   MarkdownTheme theme() const { return theme_; }
-  // 宿主样式：按主题注入完整 CSS；空串清除，回退到 MD_MARKDOWN_CSS/内置
-  // 主题。显式设置优先于 MD_MARKDOWN_CSS，且不会触发主题错配 warning
+  // Host stylesheet: the complete CSS for a theme. An empty string removes it
+  // and falls back to MD_MARKDOWN_CSS or the built-in theme. It takes
+  // precedence over MD_MARKDOWN_CSS and does not trigger the theme mismatch
+  // warning.
   void SetThemeStyleSheet(MarkdownTheme theme, const QString& css);
-  // 追加样式：拼在主题基准 CSS（显式样式 / MD_MARKDOWN_CSS / 内置主题）
-  // 之后，用于字号、行距这类局部覆盖；空串清除追加层，基准样式不受影响
+  // Extra CSS added after the theme's base CSS (host, MD_MARKDOWN_CSS or
+  // built-in), for small overrides such as font size or line height. An empty
+  // string removes it; the base CSS is not affected.
   void AppendThemeStyleSheet(MarkdownTheme theme, const QString& css);
-  // 页面背景：Qt::transparent 表示透明，其它颜色填充 html viewport。
-  // 默认不调用时保持原有行为；透明还需要 CSS 把 html/body 写成 transparent
+  // Page background: Qt::transparent makes it transparent, any other colour
+  // fills the html viewport. Without a call nothing changes. Transparency also
+  // needs CSS that makes html and body transparent.
   void SetPageBackground(const QColor& color);
-  // 缩放（0.3~5.0）。连续调用只在停手 150ms 后应用一次，避免每档都整篇重排；
-  // 换文档/查找/锚点跳转会先把挂起的缩放落地
+  // Zoom (0.3 to 5.0). Repeated calls apply once, 150 ms after the last, so not
+  // every step lays out the whole page. Changing the document, finding and
+  // jumping to an anchor apply a pending zoom first.
   void SetZoomFactor(qreal factor);
   qreal zoom() const { return zoom_; }
-  // 按内置步进缩放；按钮与快捷键共用同一档位
+  // Zooms by the built-in step; buttons and shortcuts share the same steps.
   void ZoomIn();
   void ZoomOut();
   void ResetZoom();
 
-  // 垂直滚动位置（litehtml 文档坐标，单位与 viewportScrolled 一致）。
-  // 历史恢复用：宿主只记值，不碰内部滚动条
+  // Vertical scroll position in litehtml document coordinates, as in
+  // viewportScrolled. For restoring history: the host stores the value and
+  // never touches the scroll bar.
   int ScrollPosition() const;
   void SetScrollPosition(int y);
-  // 文档总高度与视口高度（虚拟像素）。无文档时 DocumentHeight 为 0；
-  // 阅读进度条用，不参与渲染逻辑
+  // Document and viewport height in virtual pixels. DocumentHeight is 0 without
+  // a document. For a reading progress bar; rendering does not use them.
   int DocumentHeight() const;
   int ViewportHeight() const;
-  // 整篇 litehtml 布局的累计次数：纯高度 resize 不增长，宽度/缩放/换文档
-  // 才增长。给示例与排查用，不参与渲染逻辑
+  // Number of full litehtml layouts so far. A height-only resize does not add
+  // one; width, zoom and document changes do. For tests and troubleshooting.
   int layout_count() const;
-  // 本视图的渲染状态（不触发加载）与计数清零
+  // This view's render status (loads nothing), and resetting its counters.
   MarkdownRendererStatus renderer_status() const;
   void ResetRendererStats();
-  // 共享池实时状态（worker/队列/处理中/JS 堆）；未派发过渲染时为零
-  MarkdownServiceStatus render_service_status() const;
-  // 最近一次已提交文档的统计、阶段耗时与整个视图的请求历史
+  // Statistics and stage timings of the last committed document, and the view's
+  // request history.
   MarkdownDocumentStats document_stats() const { return document_stats_; }
   MarkdownRenderTimings last_render_timings() const {
     return last_render_timings_;
   }
   MarkdownRenderHistory render_history() const { return render_history_; }
-  // 诊断：trace 打 qt.markdown.render；dump_directory 落中间产物。
-  // 只影响观测，不改变 HTML，因此不触发重渲染
+  // Diagnostics: trace logs to qt.markdown.render, dump_directory receives
+  // intermediate files. The HTML does not change, so nothing is re-rendered.
   void SetDiagnostics(const MarkdownDiagnostics& diagnostics);
   MarkdownDiagnostics diagnostics() const;
 
-  // 本次文档的标题大纲（按出现顺序，anchor 可直接传 ScrollToAnchor）；
-  // 每次 ApplyDocument 重建并发出 outlineChanged
+  // The document's headings in order; anchor can go straight to ScrollToAnchor.
+  // Rebuilt by every ApplyDocument, which emits outlineChanged.
   const QVector<MarkdownHeading>& outline() const { return outline_; }
-  // 本次文档的结构块（与 HTML 同源）。section 是顶级标题序号，
-  // 标题之前为 -1；每次 ApplyDocument 重建。
+  // The document's structural blocks, from the same source as the HTML. section
+  // is the index of the top-level heading, -1 before the first. Rebuilt by
+  // every ApplyDocument.
   const QVector<MarkdownBlock>& blocks() const { return blocks_; }
-  // 标题的文档 y 坐标（单位与垂直滚动条一致）。0 合法（标题在文档最顶部），
-  // 找不到锚点返回 nullopt
+  // A heading's y in the document, in vertical scroll bar units. 0 is valid (a
+  // heading at the very top); an unknown anchor gives nullopt.
   std::optional<int> AnchorY(const QString& anchor) const;
 
-  // 本视图的渲染上下文（缓存/计数/配置）。需要改缓存目录、容量或读
-  // renderer_status() 时用；生命周期跟随 MarkdownView
+  // This view's render options and counters; lives as long as the view.
   MarkdownRenderContext& render_context();
   const MarkdownRenderContext& render_context() const;
-  // 清本视图的公式/Mermaid 内存缓存与跨 ApplyDocument 图片缓存；
-  // 当前文档已生成的 token 仍保留，PDF 导出不会缺图
-  void ClearRenderCaches();
-  // 持久化渲染缓存（默认开）：公式/Mermaid 的最终 <img> 落在
-  // QStandardPaths::CacheLocation/markdown-render；SetRenderCacheDirectory
-  // 可换成指定根目录。关闭只跳过磁盘读写，内存缓存照常
+  // Persistent render cache (on by default): formula and Mermaid images are
+  // stored in QStandardPaths::CacheLocation/markdown-render, or in the
+  // directory set by SetRenderCacheDirectory.
   void SetPersistentRenderCacheEnabled(bool enabled);
   bool persistent_render_cache_enabled() const;
   void SetRenderCacheDirectory(const QString& dir);
-  // 只删本模块的 formula/ 与 mermaid/ 子目录，不动根目录下的其他内容
+  // Deletes only this module's formula/ and mermaid/ subdirectories, nothing
+  // else in the root directory.
   void ClearPersistentRenderCache();
 
  signals:
   void linkClicked(const QUrl& url);
-  // 左键点击图片（press/release 同图、非链接）与图片右键菜单请求。
-  // 宿主用 ImageInfo()/ImagePixmap() 决定预览、另存为或查看源码
+  // Left click on an image (press and release on the same one, not a link) and
+  // requests for its context menu. Hosts use ImageInfo() and ImagePixmap() to
+  // preview, save or show the source.
   void imageClicked(const QUrl& url);
   void imageContextMenuRequested(const QPoint& global_pos, const QUrl& url);
   void loadFailed(const QString& path, const QString& reason);
-  // 文档重建后大纲变化（含清空文档）
+  // The outline changed after a document rebuild, including clearing.
   void outlineChanged();
-  // 垂直滚动位置变化，宿主据此反查当前章节
+  // The vertical scroll position changed; hosts use it to find the current
+  // section.
   void viewportScrolled(int y);
-  // 缩放请求值变化；实际重排在 150ms 内合并
+  // The requested zoom changed; the layout follows within 150 ms.
   void zoomChanged(qreal factor);
-  // 文档渲染完成，renderer_status() 里的引擎状态与计数已更新
+  // Rendering finished; engine flags and counters in renderer_status() are up
+  // to date.
   void renderStatusChanged();
-  // 异步渲染进度：completed/total 可用于百分比；total == 0 表示无任务
+  // Render progress: completed/total as a percentage; total == 0 means no
+  // tasks.
   void renderProgress(quint64 request_id, int completed, int total,
                       int in_flight);
-  // 一次派发完成并已提交；宿主按 request_id 过滤旧代
+  // A dispatch finished and was committed; hosts filter old ones by request_id.
   void renderFinished(quint64 request_id);
-  // 文件内容变化后成功重载（watchdog 路径）
+  // The file changed on disk and was reloaded.
   void documentReloaded();
-  // 本地资源（图片）读取失败；data: URI 与 mj: token 不计入
+  // A local resource (image) could not be read. data: URIs and mj: tokens do
+  // not count.
   void resourceLoadFailed(const QUrl& url);
-  // 代码块的“复制”链接已把源码写进剪贴板
+  // A code block's "Copy" link put its source on the clipboard.
   void codeCopied();
 
  protected:
@@ -292,14 +319,15 @@ class MarkdownView : public QWidget {
   void initSignals();
   void ApplyDocument(bool preserve_scroll = false,
                      bool notify_document_reloaded = false);
-  // 解析、收集、缓存命中与派发；在事件循环里执行
+  // Parses, collects, checks caches and dispatches; runs in the event loop.
   void StartRender(quint64 request_id);
-  // 核心 pipeline 的等待结果回到 GUI 线程；prepared 已带光栅化后的图片
+  // Results of the core pipeline are back on the GUI thread; prepared already
+  // holds the rasterized images.
   void OnCoreRenderFinished(quint64 request_id,
                             std::shared_ptr<MdHtmlResult> result,
                             std::shared_ptr<MdViewCorePrepared> prepared);
   void CommitRender(quint64 request_id);
-  // 重渲染并保留垂直滚动位置（开关切换用）
+  // Re-renders and keeps the vertical scroll position, for the switches.
   void ReapplyDocument();
   QString CssForTheme(MarkdownTheme theme) const;
   void ApplyPageBackground();
@@ -314,34 +342,36 @@ class MarkdownView : public QWidget {
   // Re-watches a file that a save replaced, then reloads it in place.
   void ReloadReplacedFile();
   void SetZoom(qreal factor);
-  // 定时器到点：应用最后一档缩放
+  // Timer handler: applies the last zoom step.
   void ApplyPendingZoom();
-  // 立刻应用挂起的缩放（查找/锚点跳转前调用）
+  // Applies a pending zoom now, before finding or jumping to an anchor.
   void FlushPendingZoom();
-  // 锚点 y 的缓存失效：换文档时显式调用；布局变化靠 layoutCount 自动发现
+  // Drops the cached anchor positions. Called when the document changes; layout
+  // changes are detected through layoutCount.
   void InvalidateAnchorYCache();
 
-  // 每视图一份渲染状态（缓存/计数/配置）；引擎由同步入口的线程局部
-  // 默认实例提供，异步 worker 各自持有
+  // Render options and counters.
   std::unique_ptr<MarkdownRenderContext> context_;
-  // 当前的 mdhtml 核心 job；取消/换文档时置 cancel
+  // The current core job; cancelled when the document changes.
   std::shared_ptr<MdRenderJob> core_job_;
   std::shared_ptr<MdHtmlResult> pending_core_result_;
   std::shared_ptr<MdViewCorePrepared> pending_core_prepared_;
   QLiteHtmlWidget* html_ = nullptr;
   QFileSystemWatcher* watcher_ = nullptr;
-  // "先删后建"保存时用来等文件回来，见 OnFileChanged
+  // Waits for the file to come back after a delete-and-recreate save; see
+  // OnFileChanged.
   QTimer* reload_timer_ = nullptr;
   // Debounces watcher notifications before OnFileChanged reads the file.
   QTimer* settle_timer_ = nullptr;
-  // 缩放合并：连续滚轮/快捷键只应用最后一档
+  // Merges zoom steps: repeated wheel or key events apply only the last one.
   QTimer* zoom_timer_ = nullptr;
   int reload_attempts_ = 0;
   QString markdown_;
   QString current_file_;
   QString committed_file_;
   QString base_dir_;
-  // 资源回调按最后已提交文档的目录校验；派发期间不能提前换掉
+  // Resource callbacks check paths against the last committed document's
+  // directory; it must not change while a new one is being dispatched.
   QString committed_base_dir_;
   QString committed_markdown_;
   // Export source; keeps every <img> as written.
@@ -349,26 +379,33 @@ class MarkdownView : public QWidget {
   // What the widget shows: committed_html_ after ReplaceUnloadableImages.
   QString committed_view_html_;
   bool has_committed_ = false;
-  // 占位页只是屏幕上的临时内容；取消派发时用它回滚到已提交页
+  // The placeholder is only temporary screen content; cancelling uses this to
+  // go back to the committed page.
   bool placeholder_visible_ = false;
   int placeholder_scroll_ = 0;
-  // 代码块 id → 原始代码文本，供"复制"链接取用；每次 ApplyDocument 重建
+  // Code block id to source text, for the "Copy" links; rebuilt by every
+  // ApplyDocument.
   QHash<QString, QString> code_blocks_;
-  // 标题 slug → 元素 id，供页内锚点反查；同样每次 ApplyDocument 重建
+  // Heading slug to element id, for anchors in the page; also rebuilt by every
+  // ApplyDocument.
   QHash<QString, QString> heading_ids_;
-  // 当前文档的图片 token → pin 图；ApplyDocument 开头清空，provider 只读它
+  // Image token to pinned image of the current document. ApplyDocument clears
+  // it first; the provider reads only this.
   QHash<QString, PinnedImage> document_pixmaps_;
-  // 当前文档的 mj: token → 公式/Mermaid 源码
+  // mj: token to formula or Mermaid source, for the current document.
   QHash<QString, MarkdownImageInfo> image_info_;
-  // 本次文档的标题大纲；与 heading_ids_ 同源
+  // The document's headings, from the same source as heading_ids_.
   QVector<MarkdownHeading> outline_;
-  // 本次文档的结构块；与应用到控件的 HTML 同一次渲染产出
+  // The document's structural blocks, from the same render as the HTML on
+  // screen.
   QVector<MarkdownBlock> blocks_;
-  // 锚点 → 文档 y。litehtml 的 anchorY 是 DOM 树搜索，滚动处理器按大纲
-  // 反查当前章节时不能每帧每个标题各查一次；首次查询一次性填满
+  // Anchor to document y. litehtml's anchorY searches the DOM tree, too slow to
+  // call per heading and frame while scrolling, so the first query fills the
+  // whole table.
   mutable QHash<QString, int> anchor_y_cache_;
   mutable bool anchor_y_cache_dirty_ = true;
-  // 缓存对应的布局代数；纯高度 resize 不会改变它，缓存得以保留
+  // Layout generation the cache belongs to; a height-only resize does not
+  // change it, so the cache survives.
   mutable int anchor_y_layout_count_ = -1;
   qreal zoom_ = 1.0;
   bool code_line_numbers_ = false;
@@ -379,16 +416,17 @@ class MarkdownView : public QWidget {
   MarkdownFormulaBackend formula_backend_ = MarkdownFormulaBackend::kAuto;
   MarkdownTheme theme_ = MarkdownTheme::Light;
   MarkdownFonts fonts_;
-  // 宿主按主题注入的 CSS；空 = 走 MD_MARKDOWN_CSS/内置资源
+  // CSS set by the host per theme; empty = MD_MARKDOWN_CSS or the built-in one.
   std::array<QString, kMarkdownThemeCount> theme_style_sheets_{};
-  // 追加层：只在渲染时拼接，不改变 SetThemeStyleSheet 的“整份替换”语义
+  // Added when rendering only, so SetThemeStyleSheet still means "replace all".
   std::array<QString, kMarkdownThemeCount> theme_style_sheet_appends_{};
   QColor page_background_ = Qt::transparent;
   bool page_background_set_ = false;
-  // 转储时给每次 ApplyDocument 的源/最终 HTML 编号（仅诊断用）
+  // Numbers the source and final HTML of each ApplyDocument in dumps.
   int dump_apply_index_ = 0;
 
-  // 异步渲染状态。pending_* 只在 GUI 线程读写，提交前不碰已提交表
+  // Async render state. pending_* is used on the GUI thread only; the committed
+  // tables stay untouched until the commit.
   quint64 render_request_id_ = 0;
   quint64 active_request_id_ = 0;
   bool rendering_ = false;

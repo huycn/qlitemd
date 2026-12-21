@@ -35,7 +35,7 @@ QStringList DumpedRelativePaths(const QString& root) {
   return names;
 }
 
-// 只在 trace 打开时输出；类别名固定，方便宿主过滤
+// Logs only with trace on; the category name is fixed so hosts can filter it.
 TEST(RenderDiagnosticsTest, TraceIsGatedByFlag) {
   g_messages.clear();
   QtMessageHandler old_handler = qInstallMessageHandler(CaptureMessages);
@@ -70,7 +70,7 @@ TEST(RenderDiagnosticsTest, DumpWritesNamedArtifact) {
   EXPECT_EQ(file.readAll(), QByteArray("<svg/>"));
 }
 
-// 旧调试习惯：只设 MD_MERMAID_DUMP 也能落盘
+// Old debugging habit: MD_MERMAID_DUMP alone also writes files.
 TEST(RenderDiagnosticsTest, DumpFallsBackToEnvironment) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
@@ -88,7 +88,8 @@ TEST(RenderDiagnosticsTest, DumpFallsBackToEnvironment) {
   EXPECT_FALSE(FirstDumpedFile(dir.path()).isEmpty());
 }
 
-// 旧的 MD_MERMAID_DUMP 只覆盖 mermaid/：不能把文档正文等产物也带落盘
+// The old MD_MERMAID_DUMP covers mermaid/ only and must not write document text
+// or other artifacts.
 TEST(RenderDiagnosticsTest, MermaidDumpVariableOnlyCoversMermaid) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
@@ -115,7 +116,8 @@ TEST(RenderDiagnosticsTest, MermaidDumpVariableOnlyCoversMermaid) {
       << names.first().toStdString();
 }
 
-// 新变量覆盖全部产物（含文档原文）；显式 dump_directory 优先级最高
+// The new variable covers everything, document text included; an explicit
+// dump_directory takes precedence.
 TEST(RenderDiagnosticsTest, MarkdownDumpVariableCoversAllArtifacts) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());

@@ -1,9 +1,11 @@
-// 视图的两个"能力透传"：查找与打印。两者都是 QLiteHtmlWidget 的既有能力，
-// 本模块只加了守卫（空串、空指针）与语义约定，所以判据取行为的最小面——
-// 找得到/找不到、PDF 真的出得来。
+// Two abilities the view passes through: finding and printing. QLiteHtmlWidget
+// already provides both; this module only adds guards (empty string, null
+// pointer) and conventions, so the tests check the smallest visible behavior: a
+// match is found or not, and a PDF really comes out.
 //
-// 无头跑：offscreen 平台不建真窗口；QPrinter(PdfFormat) 也不需要真打印机，
-// 直接往临时文件写。这里不验"排出来长什么样"——像素验收需要真实界面环境
+// Runs headless: the offscreen platform opens no window, and
+// QPrinter(PdfFormat) needs no printer and writes to a temporary file. How the
+// page looks is not checked here; that needs a real display.
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QByteArray>
@@ -25,23 +27,25 @@
 
 #include <gtest/gtest.h>
 
-#include "formula_renderer.h"
 #include "markdown_fonts.h"
 #include "markdown_test_wait.h"
 #include "markdown_theme.h"
 #include "markdown_view.h"
 #include "md_types.h"
+#include "render_keys.h"
 
 int main(int argc, char** argv) {
-  // 只在无显示的 Linux 上切 offscreen。Windows 留着默认平台——打印用例
-  // 需要打印后端，offscreen 没有（那种环境下用例自己 skip）
+  // Use offscreen only on Linux without a display. Windows keeps its default
+  // platform: the print tests need a print backend, which offscreen lacks (they
+  // skip themselves there).
 #ifdef Q_OS_LINUX
   if (qEnvironmentVariableIsEmpty("DISPLAY") &&
       qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
   }
 #endif
-  // 视图默认开启持久缓存：测试模式 + 唯一应用名，别读写真实缓存目录
+  // The persistent cache is on by default; test mode and a unique application
+  // name keep the tests out of the real cache directory.
   QStandardPaths::setTestModeEnabled(true);
   QCoreApplication::setOrganizationName(QStringLiteral("md-tests"));
   QCoreApplication::setApplicationName(
@@ -58,11 +62,12 @@ int main(int argc, char** argv) {
 
 namespace {
 
-// 一篇够"长"的文档：打印用例要有内容可分页，查找用例要有靶子
+// Long enough to paginate for the print tests, with a target for the find
+// tests.
 QString SampleMarkdown() {
   return QStringLiteral(
-      "# 标题\n\n正文里藏着 needle 这个词，还有别的字。\n\n"
-      "## 第二节\n\n再来一段撑开版面，打印时至少能看出一页。\n");
+      "# Title\n\nThe word needle hides in this text among others.\n\n"
+      "## Section two\n\nMore text, so that printing gives at least a page.\n");
 }
 
 bool SetContentAndWait(MarkdownView& view, const QString& markdown,
@@ -136,7 +141,8 @@ TEST(MarkdownViewStyleTest, AppendThemeStyleSheetLayersOnDefaultTheme) {
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
   const QString html = HtmlOf(view);
   EXPECT_TRUE(html.contains(QStringLiteral("letter-spacing: 1px")));
-  // 内置 light.css 的页面底色仍在：追加层不是整份替换
+  // The built-in light.css page background is still there: extra CSS does not
+  // replace the whole sheet.
   EXPECT_TRUE(html.contains(QStringLiteral("#ffffff")));
 }
 
@@ -232,7 +238,8 @@ TEST(MarkdownViewMetricsTest, ViewportHeightMatchesScrollRangeAtAllZooms) {
   QString markdown;
   for (int i = 0; i < 40; ++i) {
     markdown +=
-        QStringLiteral("## 第 %1 节\n\n这是用来撑开滚动范围的一段正文。\n\n")
+        QStringLiteral(
+            "## Section %1\n\nBody text to extend the scroll range.\n\n")
             .arg(i);
   }
   MarkdownView view;
@@ -251,7 +258,7 @@ TEST(MarkdownViewMetricsTest, ViewportHeightMatchesScrollRangeAtAllZooms) {
   expect_scroll_range();
   const int viewport_at_100 = view.ViewportHeight();
   view.SetZoomFactor(2.0);
-  view.SetScrollPosition(0);  // 立刻落地挂起的缩放
+  view.SetScrollPosition(0);  // Applies the pending zoom.
   EXPECT_LT(view.ViewportHeight(), viewport_at_100);
   expect_scroll_range();
 
@@ -265,7 +272,7 @@ TEST(MarkdownViewMetricsTest, ViewportHeightMatchesScrollRangeAtAllZooms) {
 TEST(MarkdownViewActionsTest, FindHits) {
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
-  bool wrapped = true;  // 先置反，确认实现真的写了它
+  bool wrapped = true;  // Start wrong to see that the call sets it.
   EXPECT_TRUE(view.FindText(QStringLiteral("needle"), MarkdownView::FindFlags(),
                             &wrapped));
   EXPECT_FALSE(wrapped);
@@ -274,11 +281,12 @@ TEST(MarkdownViewActionsTest, FindHits) {
 TEST(MarkdownViewActionsTest, FindMissesWithoutTouchingSelection) {
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
-  EXPECT_FALSE(
-      view.FindText(QStringLiteral("完全没有的词"), MarkdownView::FindFlags()));
+  EXPECT_FALSE(view.FindText(QStringLiteral("no such words"),
+                             MarkdownView::FindFlags()));
 }
 
-// 空串是误用，不是"找全部"：必须原样返回 false，不滚不选
+// An empty string is misuse, not "find all": return false without scrolling or
+// selecting.
 TEST(MarkdownViewActionsTest, EmptyNeedleIsRejected) {
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
@@ -297,19 +305,19 @@ TEST(MarkdownViewActionsTest, PrintWritesPdf) {
   printer.setOutputFormat(QPrinter::PdfFormat);
   printer.setOutputFileName(path);
   if (!printer.isValid()) {
-    GTEST_SKIP() << "本平台没有打印后端（如 offscreen），跳过 PDF 用例";
+    GTEST_SKIP() << "No print backend here (e.g. offscreen), skipping PDF test";
   }
   view.Print(&printer);
 
   QFile pdf(path);
   ASSERT_TRUE(pdf.open(QIODevice::ReadOnly))
-      << "没写出 PDF：" << path.toStdString();
+      << "PDF was not written: " << path.toStdString();
   EXPECT_EQ(pdf.read(5), QByteArray("%PDF-"));
-  EXPECT_GT(pdf.size(), 1000);  // 空文档也会有个骨架，太小说明什么都没画
+  EXPECT_GT(pdf.size(), 1000);  // Smaller means only an empty skeleton.
 }
 
-// 打印容器是新建的 DocumentContainer，只复制了 dataCallback 时 token 图会
-// 全部空白；PDF 里必须真的出现图片对象
+// Printing creates a new DocumentContainer. When only dataCallback was copied
+// to it, all token images were blank, so the PDF must contain image objects.
 TEST(MarkdownViewActionsTest, PrintIncludesFormulaImage) {
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, QStringLiteral("$x^2$\n"), QString()));
@@ -322,7 +330,7 @@ TEST(MarkdownViewActionsTest, PrintIncludesFormulaImage) {
   printer.setOutputFormat(QPrinter::PdfFormat);
   printer.setOutputFileName(path);
   if (!printer.isValid()) {
-    GTEST_SKIP() << "本平台没有打印后端（如 offscreen），跳过 PDF 用例";
+    GTEST_SKIP() << "No print backend here (e.g. offscreen), skipping PDF test";
   }
   view.Print(&printer);
 
@@ -340,7 +348,7 @@ int PdfPageCount(const QByteArray& pdf) {
   int count = 0;
   int from = 0;
   while ((from = pdf.indexOf("/Type /Page", from)) >= 0) {
-    // 排除 /Type /Pages
+    // Leave out /Type /Pages.
     if (pdf.at(from + 11) != 's') {
       ++count;
     }
@@ -351,16 +359,19 @@ int PdfPageCount(const QByteArray& pdf) {
 
 }  // namespace
 
-// 回归：HighResolution 打印机下必须按 CSS 逻辑像素布局。曾经把设备像素
-// （约 9921 px 宽）当逻辑像素传给 litehtml，文字被缩到几十分之一，且分页
-// 循环拿设备页高比逻辑文档高，永远只有一页
+// Regression: a HighResolution printer must be laid out in CSS pixels. Device
+// pixels (about 9921 wide) were once passed to litehtml as CSS pixels, which
+// made the text tiny. The page loop also compared the device page height with
+// the logical document height, so there was only ever one page.
 TEST(MarkdownViewActionsTest, PrintHighResolutionPaginatesLongDocument) {
   QString markdown;
   for (int i = 0; i < 200; ++i) {
-    markdown += QStringLiteral(
-                    "第 %1 段：这是一段用来撑开打印页数的正文，"
-                    "每段都足够长，确保文档跨越多个 A4 页面。\n\n")
-                    .arg(i);
+    markdown +=
+        QStringLiteral(
+            "Paragraph %1: this text is here to fill up printed pages, and "
+            "each one is long enough for the document to span several A4 "
+            "pages.\n\n")
+            .arg(i);
   }
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, markdown, QString()));
@@ -372,18 +383,18 @@ TEST(MarkdownViewActionsTest, PrintHighResolutionPaginatesLongDocument) {
   printer.setOutputFormat(QPrinter::PdfFormat);
   printer.setOutputFileName(path);
   if (!printer.isValid()) {
-    GTEST_SKIP() << "本平台没有打印后端（如 offscreen），跳过 PDF 用例";
+    GTEST_SKIP() << "No print backend here (e.g. offscreen), skipping PDF test";
   }
   view.Print(&printer);
 
   QFile pdf(path);
   ASSERT_TRUE(pdf.open(QIODevice::ReadOnly));
   const QByteArray bytes = pdf.readAll();
-  EXPECT_GE(PdfPageCount(bytes), 2)
-      << "长文档只出了一页：页面/文档高度单位可能又错位了";
+  EXPECT_GE(PdfPageCount(bytes), 2) << "One page for a long document: page and "
+                                       "document units may differ again";
 }
 
-// 空指针不崩：宿主忘了判空时也别炸
+// A null pointer must not crash when the host forgets to check.
 TEST(MarkdownViewActionsTest, PrintNullPrinterIsNoop) {
   MarkdownView view;
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
@@ -453,13 +464,14 @@ TEST(MarkdownViewActionsTest, ExportHtmlCopiesImagesAndRewritesTokens) {
   EXPECT_GE(assets.entryList(QDir::Files).size(), 2);
 }
 
-// 取消待提交的新文档后，后续 Reapply 必须回到屏幕上那份已提交文档
+// After cancelling a pending document, a reapply must return to the committed
+// one on screen.
 TEST(MarkdownViewActionsTest, CancelPendingRenderRollsBackCommittedDoc) {
   MarkdownView view;
-  ASSERT_TRUE(
-      SetContentAndWait(view, QStringLiteral("# A\n\n旧文档\n"), QString()));
+  ASSERT_TRUE(SetContentAndWait(view, QStringLiteral("# A\n\nold document\n"),
+                                QString()));
   QSignalSpy progress(&view, &MarkdownView::renderProgress);
-  view.SetContent(QStringLiteral("$b$\n\n# B\n\n新文档\n"), QString());
+  view.SetContent(QStringLiteral("$b$\n\n# B\n\nnew document\n"), QString());
   QTRY_VERIFY_WITH_TIMEOUT(progress.count() > 0, 60000);
   view.CancelPendingRender();
 
@@ -467,51 +479,53 @@ TEST(MarkdownViewActionsTest, CancelPendingRenderRollsBackCommittedDoc) {
   view.SetTheme(MarkdownTheme::Dark);
   ASSERT_TRUE(waiter.Wait());
   EXPECT_TRUE(
-      view.FindText(QStringLiteral("旧文档"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("old document"), MarkdownView::FindFlags()));
   EXPECT_FALSE(
-      view.FindText(QStringLiteral("新文档"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("new document"), MarkdownView::FindFlags()));
 }
 
-// 占位页只是临时的：提交会覆盖它，取消则回到屏幕上那份已提交文档
+// A placeholder is temporary: a commit replaces it, and cancelling goes back to
+// the committed document.
 TEST(MarkdownViewActionsTest, PlaceholderIsReplacedOrRolledBack) {
   MarkdownView view;
-  ASSERT_TRUE(
-      SetContentAndWait(view, QStringLiteral("# A\n\n旧文档\n"), QString()));
-  view.ShowPlaceholder(QStringLiteral("正在渲染…"));
+  ASSERT_TRUE(SetContentAndWait(view, QStringLiteral("# A\n\nold document\n"),
+                                QString()));
+  view.ShowPlaceholder(QStringLiteral("Rendering..."));
   EXPECT_TRUE(
-      view.FindText(QStringLiteral("正在渲染"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("Rendering"), MarkdownView::FindFlags()));
 
   view.CancelPendingRender();
   EXPECT_TRUE(
-      view.FindText(QStringLiteral("旧文档"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("old document"), MarkdownView::FindFlags()));
   EXPECT_FALSE(
-      view.FindText(QStringLiteral("正在渲染"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("Rendering"), MarkdownView::FindFlags()));
 
-  view.ShowPlaceholder(QStringLiteral("正在渲染…"));
-  ASSERT_TRUE(
-      SetContentAndWait(view, QStringLiteral("# B\n\n新文档\n"), QString()));
+  view.ShowPlaceholder(QStringLiteral("Rendering..."));
+  ASSERT_TRUE(SetContentAndWait(view, QStringLiteral("# B\n\nnew document\n"),
+                                QString()));
   EXPECT_TRUE(
-      view.FindText(QStringLiteral("新文档"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("new document"), MarkdownView::FindFlags()));
   EXPECT_FALSE(
-      view.FindText(QStringLiteral("正在渲染"), MarkdownView::FindFlags()));
+      view.FindText(QStringLiteral("Rendering"), MarkdownView::FindFlags()));
 }
 
-// 前一代还没渲染完就换文档：只允许后一代提交
+// Changing the document before the last one finished: only the later one may be
+// committed.
 TEST(MarkdownViewActionsTest, StaleRequestDoesNotCommit) {
   MarkdownView view;
   QSignalSpy progress(&view, &MarkdownView::renderProgress);
-  view.SetContent(QStringLiteral("$a+b$\n\n# 旧\n"), QString());
+  view.SetContent(QStringLiteral("$a+b$\n\n# Old\n"), QString());
   QTRY_VERIFY_WITH_TIMEOUT(progress.count() > 0, 60000);
 
   QSignalSpy finished(&view, &MarkdownView::renderFinished);
-  view.SetContent(QStringLiteral("# 新\n\nneedle\n"), QString());
+  view.SetContent(QStringLiteral("# New\n\nneedle\n"), QString());
   ASSERT_TRUE(finished.wait(60000));
   EXPECT_TRUE(
       view.FindText(QStringLiteral("needle"), MarkdownView::FindFlags()));
-  EXPECT_FALSE(view.FindText(QStringLiteral("旧"), MarkdownView::FindFlags()));
+  EXPECT_FALSE(view.FindText(QStringLiteral("Old"), MarkdownView::FindFlags()));
 }
 
-// 进度与收尾都带同一个 request_id；有公式时 total 应为 1
+// Progress and completion carry the same request_id; one formula makes total 1.
 TEST(MarkdownViewActionsTest, EmitsProgressThenFinished) {
   MarkdownView view;
   QSignalSpy finished(&view, &MarkdownView::renderFinished);
@@ -525,14 +539,14 @@ TEST(MarkdownViewActionsTest, EmitsProgressThenFinished) {
   EXPECT_GE(progress.last().at(2).toInt(), 1);
 }
 
-// 文本直载也算"有文档"：SetContent 只落 markdown_、不动 current_file_，
-// has_document 只查后者的话这里恒为 false（md_viewer 的导出守卫就踩过）
+// Text set directly also counts as a document. SetContent sets markdown_ and
+// not current_file_, so checking the file alone would always give false.
 TEST(MarkdownViewActionsTest, SetContentMarksDocumentAsPresent) {
   MarkdownView view;
   EXPECT_FALSE(view.has_document());
   ASSERT_TRUE(SetContentAndWait(view, SampleMarkdown(), QString()));
   EXPECT_TRUE(view.has_document());
-  EXPECT_TRUE(view.current_file().isEmpty());  // 依旧没有文件归属
+  EXPECT_TRUE(view.current_file().isEmpty());  // Still no file.
 }
 
 }  // namespace

@@ -1,4 +1,4 @@
-# qlitemd rendering showcase
+# Rendering showcase
 
 A tour of formulas, Mermaid diagrams, admonitions, task lists, tables and
 code blocks. Toggle **View → GitHub-Style Admonitions** to compare the two

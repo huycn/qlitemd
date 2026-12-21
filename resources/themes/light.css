@@ -1,7 +1,7 @@
-/* Markdown 预览的 Light 主题。qlitehtml 自绘，读不到应用级 QSS，这里是它
-   唯一的外观来源：排版规则 + 代码高亮的类名（与 code_highlighter.h 的契约
-   一致，完整映射表见 highlight_entry.js 的 CLASS_MAP）。三套主题各一份，
-   改配色只动对应文件 */
+/* Light theme of the Markdown preview. qlitehtml paints the page itself and
+   ignores the application's QSS, so all of its looks come from here: layout
+   rules and the highlighting classes (CLASS_MAP in highlight_entry.js has the
+   full mapping). Each theme has its own file. */
 
 html { background-color: #ffffff; }
 
@@ -92,8 +92,8 @@ pre {
   padding: 12px;
   border-radius: 6px;
   margin: 10px 0;
-  /* 长行折行：不折的话 qlitehtml 会把超出容器的部分直接裁掉（右侧看不到），
-     页面还会出横向滚动条 */
+  /* Wrap long lines: otherwise qlitehtml cuts off what does not fit and the
+     page gets a horizontal scroll bar. */
   white-space: pre-wrap;
   overflow-x: auto;
 }
@@ -104,8 +104,9 @@ pre code {
   font-family: "SF Mono", Menlo, Consolas, "Liberation Mono",
     "DejaVu Sans Mono", monospace;
   font-size: 13px;
-  /* 定死行高：中文 glyph 比拉丁高，行高跟着字体走时注释块会互相压住、
-     底部被裁；断词让超长 token（长标识符/URL）也能折 */
+  /* Fixed line height: CJK glyphs are taller than Latin ones, and with a line
+     height taken from the font, comment lines overlap and get cut off.
+     Breaking words also wraps very long tokens (identifiers, URLs). */
   line-height: 20px;
   color: #24292e;
   white-space: pre-wrap;
@@ -180,10 +181,10 @@ img { max-width: 100%; }
 hr { border: 0; border-top: 1px solid #e0e0e0; margin: 16px 0; }
 a { color: #5b21b6; }
 
-/* 打不开文件、解析失败之类的提示 */
+/* Messages such as a file that cannot be opened or parsed */
 .error { color: #b91c1c; }
 
-/* 代码块外框：header（语言标签 + 复制链接）+ 代码本体 */
+/* Code block frame: header (language label and copy link) and the code */
 .code-wrap {
   border: 1px solid #d0d7de;
   border-radius: 6px;
@@ -219,8 +220,8 @@ a.copy-btn {
   margin: 0;
 }
 
-/* 行号模式：每行一个 <tr>；关闭行号时仍是 <pre><code>。
-   悬挂缩进让折行续行右移 2em，明确"这是续行" */
+/* Line numbers: one <tr> per line; without them it is <pre><code>. The
+   hanging indent moves wrapped lines right by 2em to mark them as such. */
 .md-code {
   width: 100%;
   padding: 10px 0;
@@ -252,39 +253,42 @@ a.copy-btn {
   word-wrap: break-word;
 }
 
-/* 公式：行内的随文排；独立的居中成块。公式是 QuickJS 里 MathJax 渲出来的图，
-   宽高按 1x 摆、位图按 2x 画，所以边缘是锐的 */
+/* Formulas: inline ones flow with the text, display ones are centred blocks.
+   They are images laid out at 1x and painted at 2x, which keeps edges
+   sharp. */
 .math-display { display: block; margin: 10px auto; }
-/* 公式渲染失败时退回显示的原文 */
+/* Source text shown when a formula fails to render */
 .math-src { color: #b91c1c; }
 
-/* mermaid：图已内联为 PNG，居中、别撑破预览宽度 */
+/* Mermaid: images, centred and no wider than the page */
 .mermaid-wrap { text-align: center; margin: 12px 0; }
 img.mermaid { max-width: 100%; height: auto; }
 
-/* 代码高亮配色：GitHub Light 2023 色板，类别按 highlight_entry.js 的
-   CLASS_MAP 拆细。改配色只动这里 */
+/* Syntax highlighting: GitHub Light 2023 palette, with the classes from
+   CLASS_MAP in highlight_entry.js. */
 .kw  { color: #cf222e; }                     /* if/for/return… */
 .ty  { color: #cf222e; }                     /* int/char… */
-.bi  { color: #8250df; }                     /* 函数调用、内建类型名 */
-.fn  { color: #8250df; }                     /* 函数定义名 */
-.tt  { color: #8250df; }                     /* 类名/标题 */
+.bi  { color: #8250df; }                     /* function calls, built-in types */
+.fn  { color: #8250df; }                     /* function definitions */
+.tt  { color: #8250df; }                     /* class names, titles */
 .lit { color: #0550ae; }                     /* true/false/nullptr */
-.var { color: #953800; }                     /* 变量、参数 */
-.str { color: #0a3069; }                     /* 字符串 */
-.re  { color: #0a3069; }                     /* 正则 */
-.num { color: #0550ae; }                     /* 数字 */
-/* 注释不设 italic：CJK 没有真斜体，Qt 会做合成 oblique，中文被剪切得又歪又扁 */
-.cmt { color: #6e7781; } /* 注释 */
-.meta{ color: #0550ae; }                     /* #include 等 */
-.attr{ color: #0550ae; }                     /* 属性/键 */
-.tag { color: #116329; }                     /* HTML 标签 */
-.sel { color: #0550ae; }                     /* CSS 选择器 */
-.sym { color: #953800; }                     /* 符号 */
-.op  { color: #24292f; }                     /* 操作符/标点，跟正文一档，不抢眼 */
+.var { color: #953800; }                     /* variables, parameters */
+.str { color: #0a3069; }                     /* strings */
+.re  { color: #0a3069; }                     /* regular expressions */
+.num { color: #0550ae; }                     /* numbers */
+/* No italic for comments: CJK fonts have none, and Qt's synthetic slant looks
+   distorted. */
+.cmt { color: #6e7781; } /* comments */
+.meta{ color: #0550ae; }                     /* #include and the like */
+.attr{ color: #0550ae; }                     /* attributes, keys */
+.tag { color: #116329; }                     /* HTML tags */
+.sel { color: #0550ae; }                     /* CSS selectors */
+.sym { color: #953800; }                     /* symbols */
+.op  { color: #24292f; }                     /* operators, punctuation: like body text */
 
-/* MPE Callout（admonition_mode = MPE）。标题前的符号是纯文本字形，
-   litehtml 不支持 @font-face，因此不复刻 MPE 的 Material Icons 字体 */
+/* MPE callouts (admonition_mode = MPE). The symbols before the titles are
+   plain text glyphs: litehtml has no @font-face, so MPE's Material Icons font
+   cannot be used. */
 .callout {
   margin: 12px 0;
   padding: 10px 14px;

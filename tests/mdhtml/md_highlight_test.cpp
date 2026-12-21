@@ -137,6 +137,13 @@ TEST(MdHighlightTest, UnknownLanguageIsPlainEscaped) {
   EXPECT_EQ(MdHighlightCode("a'b", "notalang", nullptr), "a&#x27;b");
 }
 
+// The themes style short class names; an unmapped hljs-* one gets no colour.
+TEST(MdHighlightTest, NoUnmappedHljsClassNamesRemain) {
+  const std::string html = MdHighlightCode(
+      "#include <vector>\nstruct S { double x; };\n", "cpp", nullptr);
+  EXPECT_EQ(html.find("hljs-"), std::string::npos) << html;
+}
+
 TEST(MdHighlightTest, EmptyInputYieldsEmpty) {
   EXPECT_EQ(MdHighlightCode("", "cpp", nullptr), "");
 }

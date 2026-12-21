@@ -1,374 +1,23 @@
-# qlitemd
+# qtmdview
 
-**A Qt Widgets Markdown renderer that doesn't need a browser engine.**
+**A lightweight Markdown viewer for Linux and Windows, without a browser
+engine.**
 
-md4c parses the document, qlitehtml lays it out, and formulas render
-through a runtime-selectable engine (native RaTeX where its prebuilt library
-exists, with a per-formula MathJax fallback in quickjs-ng).
-Highlighting runs highlight.js in quickjs-ng, Mermaid diagrams render through a
-runtime-selectable engine (native merman-ffi with a per-diagram mermaid.js
-fallback, or either engine pinned), and
-formula/diagram SVGs are rasterized with resvg. There is no WebEngine,
-Chromium or Node.js at runtime.
+It renders GitHub-flavored Markdown with highlighted code, formulas and
+Mermaid diagrams in a plain Qt widget. There is no WebEngine, Chromium or
+Node.js at runtime.
 
-[![Build](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/qyslamd/qlitemd/actions/workflows/build.yml)
+[![CI](https://github.com/huycn/qlitemd/actions/workflows/qtmdview-ci.yml/badge.svg?branch=master)](https://github.com/huycn/qlitemd/actions/workflows/qtmdview-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Qt](https://img.shields.io/badge/Qt-5.12%2B-green.svg)](#requirements)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](#requirements)
 
-[中文](README.zh-CN.md) · [Application](apps/qt_md_viewer) · [qtmdview](#lightweight-viewer-qtmdview) · [Observatory](apps/qt_md_observatory) · [Docs](docs/)
+This repository began as a fork of
+[qyslamd/qlitemd](https://github.com/qyslamd/qlitemd), a Markdown rendering
+library with several applications. It now keeps only `qtmdview` and the parts
+of the library that it uses.
 
-![qlitemd qt_md_viewer screenshot](docs/images/screenshot.png)
-
-## Why qlitemd?
-
-Embedding Markdown preview in a Qt application usually means one of two
-trade-offs:
-
-- **QtWebEngine** is capable, but it brings Chromium, a large runtime and a
-  heavy cold start.
-- **QTextDocument** is light, but its Markdown and CSS support stops short of
-  formulas, Mermaid diagrams and full HTML/CSS layout.
-
-qlitemd takes a third path: a native `QWidget` backed by qlitehtml, with
-JavaScript only where it is needed to produce SVG for formulas, diagrams and
-syntax highlighting. The public header does not expose qlitehtml, QuickJS or
-md4c types, so the rendering backend can be replaced without changing callers.
-
-## Quick start
-
-```cmake
-add_subdirectory(path/to/qlitemd)
-target_link_libraries(myapp PRIVATE qlitemd_mdhtml)
-```
-
-Or, from an installed SDK:
-
-```cmake
-find_package(qlitemd CONFIG REQUIRED)
-target_link_libraries(myapp PRIVATE qlitemd::mdhtml)
-```
-
-```cpp
-#include "md_pipeline.h"
-
-MdHtmlPipeline pipeline;
-const MdHtmlResult result = pipeline.Render(markdown_utf8);
-// result.html + result.assets (formula/Mermaid SVG) + outline
-// + document_blocks (structural model) + front_matter
-```
-
-`document_blocks` is a flat, document-order list of headings, paragraphs,
-lists, code, math, Mermaid, tables, admonitions and footnotes. Each entry
-carries its ordinal, parent, section (the index of the enclosing top-level
-heading, -1 before the first one), validated `language`, normalized Mermaid
-diagram kind and an inline-flag mask. The list is produced from the same
-source as the HTML; it is not an HTML re-parse. The shared C ABI exposes the
-same fields through `mdhtml_result_block_*`, and read-only front matter
-through `mdhtml_result_front_matter_*`.
-
-The installed SDK is the zero-Qt `mdhtml` core: parsing and assembly on a
-coordinator thread, highlight/formula/Mermaid on three worker lanes, and
-SVG-only assets. The Qt widget (`MarkdownView`, qlitehtml, resvg/QtSvg
-rasterization) lives in [`src/markdown_view`](src/markdown_view) and is
-consumed from source, so the consumer owns the Qt version and compiler:
-
-```cmake
-set(QLITEMD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(QLITEMD_BUILD_QT_MD_VIEWER OFF CACHE BOOL "" FORCE)
-set(QLITEMD_INSTALL OFF CACHE BOOL "" FORCE)
-add_subdirectory(path/to/qlitemd)
-target_link_libraries(myapp PRIVATE qlitemd::markdown_view)
-```
-
-Release assets include `qlitemd-<version>-qt-src.zip` with the core and
-widget sources plus pinned dependencies, and a compiled core SDK for hosts
-that only need `qlitemd::mdhtml` or `qlitemd::mdhtml_c`.
-
-When embedding, qlitemd defines the vendored targets `md4c`, `qlitehtml`,
-`litehtml`, `qjs` and `qjsc`; a host that already defines the same target
-names should consume the source package in an isolated subproject.
-
-See [`docs/qt-widget.md`](docs/qt-widget.md) for the widget integration
-details. [`examples/qt_widget_minimal`](examples/qt_widget_minimal) is the
-`add_subdirectory` smoke example. A standalone zero-Qt console example is in
-[`examples/minimal`](examples/minimal); it builds against an installed SDK.
-
-## Features
-
-- **GFM Markdown** — tables, task lists, strikethrough, autolinks,
-  callouts/admonitions and footnotes through md4c; MPE callouts are the
-  default, GitHub admonitions remain selectable per render.
-- **Syntax highlighting** — highlight.js in QuickJS with all 193 upstream
-  languages. Grammars are registered lazily on first use, so the payload
-  stays around 1 MB and only languages actually present in a document are
-  compiled; the example renders per-line spans so line numbers stay aligned.
-- **Formulas** — native RaTeX or MathJax in QuickJS emits SVG for inline
-  `$...$` and display `$$...$$`, with theme-aware colors. The render option
-  picks the engine; `auto` retries a failed formula with MathJax.
-- **Mermaid diagrams** — both engines compile in: native merman-ffi (fast)
-  and mermaid.js in QuickJS (broadest syntax coverage). The render option
-  picks one per render; `auto` retries a failed diagram with mermaid.js.
-- **SVG assets** — the core never rasterizes. `qt_md_viewer` uses resvg, with
-  the legacy QtSvg backend still selectable.
-- **Themes** — built-in light and dark CSS; `SetThemeStyleSheet()` lets a host
-  supply per-theme CSS, `SetPageBackground()` controls the page fill
-  (including transparency for Mica/acrylic windows), and `MD_MARKDOWN_CSS`
-  remains a live-tweak override.
-- **Code block chrome** — language label, copy link and optional line numbers.
-- **Outline** — `MarkdownHeading` list with stable slugs, ready for a side
-  panel and anchor navigation.
-- **Find** — case-sensitive, whole-word and backward search with wrap
-  detection, an `n / total` counter with previous/next buttons, and clickable
-  match marks on the vertical scrollbar. The find session survives clicking into the document;
-  only clearing the query ends it.
-- **Zoom** — Ctrl+wheel or the built-in actions, 0.3x to 5.0x, debounced
-  re-layout.
-- **Async rendering** — per-engine worker pools, request-id filtering and
-  cancel-on-navigate.
-- **Three-tier cache** — in-memory HTML cache, SHA-256 keyed disk cache and a
-  cross-document QPixmap cache.
-- **Export** — HTML with a companion `_files/` asset directory, and PDF
-  through a host-provided `QPrinter`.
-- **Viewer tabs** — `qt_md_viewer` opens documents as tabs in the title
-  bar. Each tab keeps its own scroll position, outline, history, zoom and
-  bookmark state; plain clicks replace the current tab, Ctrl+click or the
-  middle button opens a new one, tabs can be dragged to reorder, and the
-  session restores `open_tabs + active`. Files outside the workspace open
-  without rebuilding it; multiple workspaces use multiple windows. The
-  title bar keeps only the menu, tabs, "+" and window buttons; a 32 px
-  document bar below it carries navigation, path and copy, search, reader
-  appearance, zoom and settings, while the status bar keeps read-only
-  status and counts.
-- **Diagnostics** — the `qt.markdown.render` logging category, per-stage
-  timings and optional artifact dumps (`MD_MARKDOWN_DUMP`).
-
-## Architecture
-
-```text
-Markdown source
-      |
-      v
-md4c  ->  HTML skeleton + formula/Mermaid placeholders
-      |
-      v
-MarkdownRenderService (worker pools)
-      |-- highlight.js  ->  highlighted HTML          (QuickJS)
-      |-- RaTeX/MathJax ->  SVG                       (native / QuickJS)
-      `-- mermaid.js    ->  SVG   (QuickJS; native merman selectable per render)
-      |
-      v
-assemble HTML  ->  qlitehtml widget  ->  painted QWidget
-```
-
-Key design choices:
-
-- **Dependency inversion.** The public API knows nothing about QuickJS,
-  merman or resvg. Highlighting, formula and Mermaid work are passed in as
-  plain callbacks, so tests can use fakes and hosts can swap engines.
-- **Native engines, QuickJS fallback.** Formulas and Mermaid render with
-  native RaTeX/merman where available and fall back to MathJax/mermaid.js
-  per item, so QuickJS is always part of the build.
-  `QLITEMD_SVG_BACKEND=resvg` stays the default rasterizer choice for the
-  example.
-- **Bytecode for the JS paths.** MathJax and mermaid.js are precompiled by
-  `qjsc`; see the
-  [evaluation](docs/eval/Markdown渲染qjsc预编译评估.md).
-- **Generation filtering.** Every render bumps a request id; stale worker
-  results are dropped before they touch the widget, and cancellation
-  interrupts QuickJS.
-- **One-time failure semantics.** A JS engine that fails to load stays failed
-  until the view is reset, instead of retrying on every keystroke.
-
-More detail: [architecture](docs/architecture.md),
-[rendering pipeline](docs/rendering.md),
-[diagnostics](docs/diagnostics.md).
-
-## Requirements
-
-- CMake 3.19 or newer
-- Ninja
-- A C++17 compiler
-- Qt 5.12 or newer, or Qt 6.x, with Core, Gui, Widgets, Svg, Network,
-  PrintSupport and Test modules
-
-Validated configurations:
-
-| Qt | Architecture | Status |
-| --- | --- | --- |
-| Qt 6.8.3 | x64 | Release kit: core, widget tests, `qt_md_viewer`, installer; runtime visual check pending |
-| Qt 5.15.2 | x86 | Core, widget tests, `qt_md_viewer`, install |
-| Qt 6.8.3 | x64 (Linux) | Core and widget tests in CI; `qt_md_viewer` disabled |
-| Qt 5.12.8 | x64 (WSL/Ubuntu 20.04) | Core, widget tests, `qt_md_viewer` |
-
-Windows with MSVC is the primary platform. Linux library/tests are covered by
-CI on Ubuntu 24.04 with Qt 6.8.3; `qt_md_viewer` is not built there yet. Ubuntu
-20.04's Qt 5.12.8 also builds the library, tests and `qt_md_viewer`.
-
-## Build
-
-Run these commands from a Visual Studio developer prompt on Windows. The root
-[`build.bat`](build.bat) wraps the common Windows combinations with
-order-independent flags:
-`build.bat [-a x86|x64] [-t relwithdebinfo|debug|release] [--tests on|off] [-j N]`.
-It initializes the VS environment, selects Qt 5.15.2 for x86 or Qt 6.8.3 for
-x64. Tests run only when asked with `--tests on`; omitting jobs leaves the
-parallelism to CMake. Defaults are `x64`, `RelWithDebInfo`, Qt 6.8.3 and
-tests off.
-
-Without `-DQLITEMD_QT_MAJOR`, CMake uses Qt 6 when it can find one and
-otherwise Qt 5; pass `-DQLITEMD_QT_MAJOR=5` to force Qt 5 when both are
-installed.
-
-On Linux, point `CMAKE_PREFIX_PATH` at Qt 5.12+ or Qt 6. The CI Linux job
-disables `qt_md_viewer` and runs the library tests with Qt 6.8.3.
-
-```bash
-cmake -S . -B build -G Ninja \
-  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15.2/msvc2019
-cmake --build build
-```
-
-For Qt 6:
-
-```bash
-cmake -S . -B build-qt6 -G Ninja \
-  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DQLITEMD_QT_MAJOR=6 \
-  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/msvc2022_64
-cmake --build build-qt6
-```
-
-Windows builds generate `build/bin/run_qt_md_viewer.bat`, which sets `PATH`
-and `QT_PLUGIN_PATH` before launching the viewer, and `build/bin/run_qtmdview.bat`
-for the lightweight viewer (it stays in the current directory, so relative
-file arguments work). On Linux, run `build/bin/qtmdview` directly.
-
-Build options:
-
-- `QLITEMD_QT_MAJOR` — `6` or `5` (default: Qt 6 when CMake finds it,
-  otherwise Qt 5)
-- `QLITEMD_BUILD_QT_WIDGET` — build the Qt `markdown_view` component
-  (default `ON`; set `OFF` for a core-only build)
-- `QLITEMD_BUILD_QT_MD_VIEWER` — build the qt_md_viewer application (default `ON`
-  at top level)
-- `QLITEMD_BUILD_QT_MD_LITEVIEWER` — build the lightweight `qtmdview` viewer
-  (default `ON` at top level; forced `OFF` by `QLITEMD_CORE_ONLY` or
-  `QLITEMD_BUILD_QT_WIDGET=OFF`)
-- `QLITEMD_BUILD_TESTS` — build the test suite (default `ON` at top level)
-- `QLITEMD_INSTALL` — generate install rules (default `ON` at top level,
-  `OFF` when embedded with `add_subdirectory`)
-- `QLITEMD_SVG_BACKEND` — `resvg` or `qtsvg` (falls back to `qtsvg` when
-  no `resvg` binary exists for the platform)
-
-Formulas and Mermaid have no build-time backend switch: RaTeX/merman (when
-their prebuilt libraries exist for the platform) and
-MathJax/QuickJS/mermaid.js all compile in. The renderer picks `auto`, `native`
-or `quickjs` at run time through `MdRenderOptions::formula_backend` and
-`mermaid_backend` (C ABI: the same fields); `auto` tries the native backend
-first and retries a failed formula or diagram with QuickJS.
-
-The native backends are distributed as prebuilt DLLs under
-`3rdparty/resvg/`, `3rdparty/merman/` and `3rdparty/ratex/`; a normal build
-does not require Rust. Platforms without a native library fall back to the
-QuickJS/QtSvg paths.
-
-## Test
-
-```bash
-ctest --test-dir build --output-on-failure
-```
-
-## Install
-
-```bash
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=<prefix>
-cmake --build build
-cmake --install build
-```
-
-With the default options, the install contains `bin/qt_md_viewer.exe`,
-`bin/resvg.dll`, `bin/ratex_ffi.dll`, the `qlitemd_mdhtml` static library,
-the `qlitemd_mdhtml_c` shared C ABI library, dependency archives (`md4c`,
-QuickJS), public core headers, license files and a CMake package
-config. Where the platform has the prebuilt library, `bin/merman_ffi.dll` is
-included too. On Windows, `windeployqt` is invoked during
-install, and the in-tree `FluentUI3Style` and `ExWidgets` DLLs are copied next
-to the viewer. The `Runtime` component also installs `bin/qtmdview` (with
-`windeployqt` on Windows). On Linux the native backends install to `lib/`,
-and installed binaries find them through an `$ORIGIN`-relative RUNPATH.
-
-Consumers can then use:
-
-```cmake
-find_package(qlitemd CONFIG REQUIRED)
-# C++ pipeline
-target_link_libraries(myapp PRIVATE qlitemd::mdhtml)
-# Shared C ABI (DLL/SO) for C#, Rust or C hosts
-target_link_libraries(myapp PRIVATE qlitemd::mdhtml_c)
-```
-
-For a Qt-free SDK build (no Qt discovery, no viewer, no widget):
-
-```bash
-cmake -S . -B build-core -G Ninja \
-  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DQLITEMD_CORE_ONLY=ON
-```
-
-Install components:
-
-- `Runtime` — `qt_md_viewer`, FluentUI/ExWidgets DLLs and the deployed Qt runtime
-- `Development` — core static/shared libraries, selected native backend DLLs, public core headers and `qlitemdConfig.cmake`
-- `Licenses` — project and third-party license texts
-
-```bash
-cmake --install build --component Runtime
-cmake --install build --component Development
-cmake --install build --component Licenses
-```
-
-## Releases
-
-Tags matching `v*` release `qtmdview` (`.github/workflows/qtmdview-release.yml`):
-a portable Windows x64 zip and a Linux x86_64 AppImage. The tag must equal the
-CMake project version. Pushes to `master` are built and tested by
-`qtmdview-ci.yml`.
-
-The `qt_md_viewer` installer release (a Qt 6.8.3 x64 Windows installer, Windows
-10 or later, plus a PDB archive; the SDK remains a separate install component)
-is `release.yml`, which now runs only by hand (workflow_dispatch).
-
-## Example application
-
-`apps/qt_md_viewer` is a complete FluentUI-style viewer for reading a
-multi-level documentation set. It provides a recursive document tree with
-filename filtering, file-level bookmarks, global full-text search with hit
-navigation, session and per-document reading-position restore, workspace
-unloading (File menu: close the current directory and return to the welcome
-page; the session is not restored on the next start, while recent files,
-bookmarks and reading positions are kept), a single-row
-title bar that carries the tabs, a document bar for navigation, zoom and
-in-document find, a 42 px activity bar (documents, search, bookmarks,
-render status) sharing one side panel, and a fixed right-hand outline with
-a hide button,
-Mica/acrylic window materials, a status bar with document count and build
-backend labels, an opt-in prototype reading style (left-aligned page with
-a 760px text measure, cards, transparent surface) with a breadcrumb, a
-Ctrl+P quick-open palette for headings, recent files, documents and
-commands, adjustable reader typography and measure, a welcome page with
-recent documents and reading progress, a keyboard-accessible image
-lightbox, and a large-file confirmation. The existing zoom, recent files,
-image preview/save-as, formula and Mermaid source inspection, HTML/PDF
-export and render-status panel remain. It is also the reference
-integration for host-side policy such as link handling and settings.
-
-## Lightweight viewer (qtmdview)
-
-`apps/qt_md_liteviewer` builds `qtmdview`, a small single-document-per-window
-viewer that uses only `qlitemd::markdown_view` and Qt Widgets (no FluentUI,
-no QWindowKit). It runs on Linux and Windows with Qt 5.12+ or Qt 6.
+## Usage
 
 ```bash
 qtmdview [files...]          # one window per file; no file: reopen the last one
@@ -406,49 +55,125 @@ qtmdview --screenshot out.png a.md
   last document and scroll position) are stored in the user's `qtmdview` settings
   file (`~/.config/qlitemd/qtmdview.conf` on Linux).
 
+## Features
+
+- **GFM Markdown**: tables, task lists, strikethrough, autolinks, footnotes
+  and callouts through md4c. MPE callouts are the default; GitHub admonitions
+  are a View menu switch.
+- **Syntax highlighting**: highlight.js in QuickJS with all 193 upstream
+  languages, registered on first use.
+- **Formulas**: inline `$...$` and display `$$...$$` as SVG. RaTeX renders
+  them natively; a formula it rejects is retried with MathJax in QuickJS.
+- **Mermaid diagrams**: native merman, with mermaid.js in QuickJS for diagrams
+  it rejects.
+- **Images**: local files and `data:` URIs. An image that cannot be shown
+  becomes a small label with its alt text.
+- **Caching**: rendered formulas and diagrams are kept as PNGs on disk.
+
+## Architecture
+
+```text
+Markdown -> src/mdhtml (no Qt) -> HTML + SVG assets
+              |-- md4c: parsing
+              |-- highlight.js: code            (QuickJS)
+              |-- RaTeX / MathJax: formulas     (native / QuickJS)
+              `-- merman / mermaid.js: diagrams (native / QuickJS)
+         -> src/markdown_view (Qt widget)
+              |-- resvg or QtSvg: SVG -> pixmaps
+              `-- qlitehtml / litehtml: layout and painting
+         -> apps/qt_md_liteviewer (qtmdview)
+```
+
+Rendering runs on worker threads. Each render has a request id, so results of
+an outdated render are dropped. The JavaScript is compiled to QuickJS bytecode
+at build time.
+
+More detail: [architecture](docs/architecture.md),
+[rendering pipeline](docs/rendering.md), [diagnostics](docs/diagnostics.md).
+
+## Requirements
+
+- CMake 3.19 or newer and Ninja
+- A C++17 compiler
+- Qt 5.12 or newer, or Qt 6, with Core, Gui, Widgets, Svg, Network and
+  PrintSupport, plus Test for the tests and DBus on Linux
+
+CI builds and tests Qt 6.8.3 on Windows x64 (MSVC) and Ubuntu 22.04.
+
+## Build
+
+On Windows, run this from a Visual Studio developer prompt.
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/gcc_64
+cmake --build build
+```
+
+On Linux, run `build/bin/qtmdview`. On Windows, run
+`build/bin/run_qtmdview.bat`, which puts Qt on `PATH` first.
+
+[`build.bat`](build.bat) wraps the common Windows builds:
+`build.bat [-a x86|x64] [-t relwithdebinfo|debug|release] [--tests on|off] [-j N]`.
+It sets up Visual Studio and uses Qt 5.15.2 for x86 or Qt 6.8.3 for x64.
+
+Options:
+
+- `QLITEMD_QT_MAJOR`: `6` or `5` (default: Qt 6 when CMake finds it,
+  otherwise Qt 5)
+- `QLITEMD_BUILD_TESTS`: build the tests (default `ON`)
+- `QLITEMD_INSTALL`: generate install rules (default `ON`)
+- `QLITEMD_SVG_BACKEND`: `resvg` (default) or `qtsvg`; falls back to `qtsvg`
+  when the platform has no resvg binary
+
+RaTeX, merman and resvg are prebuilt under `3rdparty/`, so a build needs no
+Rust. Platforms without them use the QuickJS and QtSvg paths.
+
+## Test
+
+```bash
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -L MARKDOWN
+```
+
+## Install
+
+```bash
+cmake --install build --prefix <prefix>
+```
+
+There are two components: `Runtime` (`bin/qtmdview` and the native backends,
+plus the Qt runtime through `windeployqt` on Windows) and `Licenses`. On Linux
+the backends go to `lib/`, where the binary finds them through an
+`$ORIGIN`-relative RUNPATH.
+
+## Releases
+
+A tag `vX.Y.Z`, equal to the CMake project version, releases a portable
+Windows x64 zip and a Linux x86_64 AppImage
+(`.github/workflows/qtmdview-release.yml`). Pushes to `master` are built and
+tested by `qtmdview-ci.yml`.
+
 ## Layout
 
-- `src/mdhtml/` — the zero-Qt core library (`qlitemd_mdhtml`)
-- `src/markdown_view/` — the Qt widget component (`qlitemd::markdown_view`)
-- `resources/` — theme CSS and JS payloads for the QuickJS Mermaid/formula paths;
-  `resources/licenses/` holds the license texts for those payloads
-- `apps/qt_md_viewer/` — the FluentUI application
-- `apps/qt_md_liteviewer/` — the lightweight `qtmdview` viewer
-- `examples/qt_widget_minimal/` — add_subdirectory consumer smoke example
-- `examples/minimal/` — zero-Qt console example for an installed SDK
-- `examples/avalonia_mdhtml/` — .NET 10/Avalonia validation harness for the shared C ABI
-- `tests/mdhtml/` — headless core GoogleTest suite
-- `tests/markdown_view/` — headless widget GoogleTest suite
-- `tests/qt_md_viewer/` — headless tests for the example's tree/search/bookmark modules
-- `tests/qt_md_liteviewer/` — headless tests for `qtmdview` (logic, single
-  instance, windows)
-- `cmake/` — package config template and test helpers
-- `demo/shell/` — optional QWindowKit/FluentTitleBar shell experiments
-  (`QLITEMD_BUILD_SHELL_DEMOS`, off by default)
-- `scripts/` — release packaging helpers (Qt source SDK); the Inno Setup
-  script lives in `scripts/installer/`
-- `3rdparty/` — pinned, patched dependency snapshots; `3rdparty/patches/`
-  records the patches applied to them
-- `docs/` — architecture, rendering and diagnostics notes
-- `CHANGELOG.md` — release notes
+- `apps/qt_md_liteviewer/`: the `qtmdview` application
+- `src/markdown_view/`: the Qt widget (`qlitemd::markdown_view`)
+- `src/mdhtml/`: the Qt-free core (`qlitemd_mdhtml`)
+- `resources/`: theme CSS, JS payloads and their licenses
+- `tests/`: headless GoogleTest suites for the three parts above
+- `scripts/`: changelog extraction and the highlight.js entry generator
+- `3rdparty/`: pinned dependencies; `3rdparty/patches/` records local patches
+- `docs/`: architecture, rendering and diagnostics notes
 
 ## Known limitations
 
-- Remote images are not downloaded; local files and `data:` URIs are
-  supported.
-- PDF export paginates by slicing the layout, so a very long element can be
-  split across pages.
-- Linux and Qt 6 have core/widget test coverage; `qt_md_viewer` runtime and
-  visual sign-off are still pending. `qtmdview` is built and smoke-tested on
-  Linux and Windows in CI. A separate CI job builds the core with
-  no Qt at all.
-- FluentUI uses the system `Segoe Fluent Icons` font and falls back to
-  `Segoe MDL2 Assets`; the Microsoft font is not redistributed with this
-  repository. A machine with neither font shows placeholder boxes.
+- Remote images are not downloaded.
+- Printing slices the page layout, so a very long element can be split across
+  pages.
 
 ## Third-party libraries
 
-qlitemd would not exist without these projects. Thank you to their
+qtmdview would not exist without these projects. Thank you to their
 maintainers and contributors.
 
 | Project | Version | Used for | License |
@@ -463,12 +188,8 @@ maintainers and contributors.
 | [MathJax](https://www.mathjax.org/) | 3.2.1 (mathjax-full) | TeX to SVG | Apache-2.0 |
 | [merman](https://github.com/Latias94/merman) | 0.9.2 | Native Mermaid rendering | MIT OR Apache-2.0 |
 | [resvg](https://github.com/linebender/resvg) | 0.48.1 | SVG rasterization | Apache-2.0 OR MIT |
-| [Mermaid](https://mermaid.js.org/) | 11.16.0 | Legacy diagram backend | MIT |
-| [mermaidx](https://github.com/MohammadRaziei/mermaidx) | 0.9.5 | Legacy payload extraction / DOM shim | MIT |
-| [QWindowKit](https://github.com/stdware/qwindowkit) | 1.5.0 | Frameless windows (`qt_md_viewer`) | Apache-2.0 |
-| [qmsetup](https://github.com/stdware/qmsetup) | 1.0.0 (4a3ff82) | CMake helpers for QWindowKit | MIT |
-| [FluentUIStyle](https://github.com/XHY-ChuJian/FluentUIStyle) | 4.0 | Fluent UI shell (`qt_md_viewer`) | MIT |
-| [MiSans](https://hyperos.mi.com/font) | 4.009 | UI font for `qt_md_viewer` (bundled) | MiSans Font License |
+| [Mermaid](https://mermaid.js.org/) | 11.16.0 | Diagram fallback (QuickJS) | MIT |
+| [mermaidx](https://github.com/MohammadRaziei/mermaidx) | 0.9.5 | Payload extraction / DOM shim | MIT |
 | [GoogleTest](https://github.com/google/googletest) | 1.17.0 | Tests | BSD-3-Clause |
 | [Qt](https://www.qt.io/) | 5.12+ / 6.x | Application framework (external) | LGPLv3 / GPLv3 / commercial |
 

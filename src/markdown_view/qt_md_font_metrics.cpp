@@ -8,17 +8,16 @@
 #include <QGuiApplication>
 #include <QStringList>
 
-namespace {
-
 QString PickCjkFamily() {
   if (qGuiApp == nullptr) {
     return {};
   }
   const QStringList candidates = {
-      QStringLiteral("Microsoft YaHei"),     // Windows
-      QStringLiteral("Noto Sans CJK SC"),    // Linux
-      QStringLiteral("Source Han Sans SC"),  // 思源黑体
-      QStringLiteral("WenQuanYi Micro Hei"), QStringLiteral("SimHei"),
+      QStringLiteral("Microsoft YaHei"),   // Windows
+      QStringLiteral("Noto Sans CJK SC"),  // Linux
+      QStringLiteral("Source Han Sans SC"),
+      QStringLiteral("WenQuanYi Micro Hei"),
+      QStringLiteral("SimHei"),
   };
   const QFontDatabase database;
   const QStringList families = database.families();
@@ -29,8 +28,6 @@ QString PickCjkFamily() {
   }
   return {};
 }
-
-}  // namespace
 
 QtMdFontMetrics::QtMdFontMetrics()
     : cjk_family_(PickCjkFamily()), database_(QFontDatabase()) {

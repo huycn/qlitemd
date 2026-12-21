@@ -41,7 +41,7 @@ int64_t ElapsedMs(std::chrono::steady_clock::time_point start) {
 }
 
 // Worker threads need a platform-specific stack size on Windows (QuickJS).
-// POSIX keeps the default stack, matching the previous Qt implementation.
+// POSIX keeps the default stack.
 class MdWorkerThread {
  public:
   MdWorkerThread(std::function<void()> body, std::size_t stack_bytes);

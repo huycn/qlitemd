@@ -13,11 +13,12 @@
 #include "markdown_test_wait.h"
 #include "markdown_view.h"
 
-// MD_MARKDOWN_CSS 的语义钉在独立进程里：LoadDefaultCss 只在首次调用时
-// 读环境变量，同一进程中途设置无效。
+// MD_MARKDOWN_CSS gets its own process, because LoadDefaultCss reads the
+// variable only on its first call and setting it later has no effect.
 //
-// 覆盖生效时 CSS 保持覆盖文件、主题只切公式/Mermaid，切换非 Light 主题
-// 必须打提示（否则"CSS 亮、公式暗"没有任何线索）
+// With the override active the CSS stays the override file and a theme only
+// changes formulas and Mermaid. Switching to any theme but Light must warn, or
+// nothing would explain a light page with dark formulas.
 namespace {
 
 QTemporaryDir* g_dir = nullptr;
@@ -52,7 +53,8 @@ int main(int argc, char** argv) {
     css.write("body { color: #123456; }\n");
   }
   qputenv("MD_MARKDOWN_CSS", css_path.toUtf8());
-  // 视图默认开启持久缓存：测试模式 + 唯一应用名，别读写真实缓存目录
+  // The persistent cache is on by default; test mode and a unique application
+  // name keep the test out of the real cache directory.
   QStandardPaths::setTestModeEnabled(true);
   QCoreApplication::setOrganizationName(QStringLiteral("md-tests"));
   QCoreApplication::setApplicationName(
@@ -91,11 +93,11 @@ TEST(CssOverrideTest, ThemeSwitchKeepsOverrideCssAndWarns) {
   EXPECT_EQ(view.theme(), MarkdownTheme::Dark);
   const QString html = HtmlOf(view);
   EXPECT_TRUE(html.contains(QStringLiteral("#123456")))
-      << "覆盖文件仍是唯一 CSS 来源";
+      << "the override file is still the only CSS";
   EXPECT_FALSE(html.contains(QStringLiteral("#0d1117")))
-      << "暗色主题 CSS 不该混进来";
+      << "the dark theme's CSS must not be mixed in";
   EXPECT_EQ(view.renderer_status().formula_context.renders, renders + 1)
-      << "公式颜色随主题变了，应当重渲染";
+      << "the formula colour follows the theme, so it renders again";
 
   bool warned = false;
   for (const QString& message : g_warnings) {
@@ -103,7 +105,7 @@ TEST(CssOverrideTest, ThemeSwitchKeepsOverrideCssAndWarns) {
       warned = true;
     }
   }
-  EXPECT_TRUE(warned) << "主题与覆盖 CSS 混用时必须提示";
+  EXPECT_TRUE(warned) << "a theme mixed with override CSS must warn";
 }
 
 }  // namespace

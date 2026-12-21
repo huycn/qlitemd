@@ -10,9 +10,10 @@
 #include "markdown_test_wait.h"
 #include "markdown_view.h"
 
-// 重排去抖的判据：整篇 litehtml 布局的次数，而不是 documentHeight（同宽
-// 不同高时后者本来就不变，会假阳性）。qlitehtml 的 layoutCount/documentHeight
-// 是 Q_INVOKABLE，测试通过 markdownHtml 控件反射调用
+// Layout debouncing is judged by the number of full litehtml layouts.
+// documentHeight would give false positives, since it does not change when only
+// the height does. layoutCount and documentHeight of qlitehtml are Q_INVOKABLE
+// and are called on the markdownHtml widget by name.
 int main(int argc, char** argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   QStandardPaths::setTestModeEnabled(true);
@@ -35,11 +36,12 @@ namespace {
 // glyph widths: a runner whose fonts lack CJK draws it narrow, and a short
 // paragraph then fits one line at either width.
 QString LongDoc() {
-  QString text = QStringLiteral("# 标题\n\n");
+  QString text = QStringLiteral("# Title\n\n");
   for (int i = 0; i < 40; ++i) {
     text += QStringLiteral(
-                "段落 %1：这是一段用来把文档撑得足够长的正文，"
-                "确保纵向滚动条始终存在，避免范围变化干扰布局计数。"
+                "Paragraph %1: this text makes the document long enough "
+                "to always show the vertical scroll bar, so that its range "
+                "changes do not disturb the count. "
                 "The quick brown fox jumps over the lazy dog, then keeps "
                 "running across the page so this line has to wrap. "
                 "The quick brown fox jumps over the lazy dog once more.\n\n")
@@ -76,7 +78,7 @@ void PumpMs(int ms) {
   }
 }
 
-// 每次用新文档重建布局，返回重建后的计数
+// Rebuilds the layout with a new document and returns the new count.
 int SetDocument(MarkdownView& view, const QString& markdown) {
   RenderWaiter waiter(&view);
   view.SetContent(markdown, QString());
@@ -99,8 +101,8 @@ TEST(LayoutDebounceTest, HeightOnlyResizeKeepsLayout) {
   view.resize(400, 700);
   PumpMs(50);
 
-  EXPECT_EQ(LayoutCount(view), base) << "纯高度变化不该重排";
-  EXPECT_EQ(DocumentHeight(view), height) << "布局没变，文档高度也不该变";
+  EXPECT_EQ(LayoutCount(view), base) << "a height-only change needs no layout";
+  EXPECT_EQ(DocumentHeight(view), height) << "same layout, same height";
 }
 
 TEST(LayoutDebounceTest, WidthResizeRelayouts) {
@@ -116,7 +118,7 @@ TEST(LayoutDebounceTest, WidthResizeRelayouts) {
 
   EXPECT_EQ(LayoutCount(view), base + 1);
   EXPECT_NE(DocumentHeight(view), narrow_height)
-      << "变宽后文字重排，高度应变化";
+      << "wider text wraps differently, so the height changes";
 }
 
 TEST(LayoutDebounceTest, ViewportDependentDocumentsAlwaysRelayout) {
@@ -137,16 +139,16 @@ TEST(LayoutDebounceTest, ViewportDependentDocumentsAlwaysRelayout) {
     view.resize(500, 650);
     PumpMs(50);
     EXPECT_EQ(LayoutCount(view), base + 1)
-        << "守卫漏检：" << markdown.toStdString();
+        << "guard missed: " << markdown.toStdString();
     view.resize(500, 600);
     PumpMs(50);
   }
 
-  // 换回普通文档后守卫必须复位（每次 setHtml 重算，不粘滞）
+  // An ordinary document must reset the guard (setHtml computes it every time).
   const int base = SetDocument(view, LongDoc());
   view.resize(500, 650);
   PumpMs(50);
-  EXPECT_EQ(LayoutCount(view), base) << "守卫标志粘滞了";
+  EXPECT_EQ(LayoutCount(view), base) << "the guard flag stuck";
 }
 
 TEST(LayoutDebounceTest, CodeSamplesDoNotDisableTheFastPath) {
@@ -156,26 +158,26 @@ TEST(LayoutDebounceTest, CodeSamplesDoNotDisableTheFastPath) {
   view.SetPersistentRenderCacheEnabled(false);
 
   const QString fenced = QStringLiteral(
-      "讲解 CSS：\n\n```css\ndiv { height: 100%; position: fixed; }\n```\n");
+      "About CSS:\n\n```css\ndiv { height: 100%; position: fixed; }\n```\n");
   const int fenced_base = SetDocument(view, fenced);
   view.resize(500, 650);
   PumpMs(50);
-  EXPECT_EQ(LayoutCount(view), fenced_base) << "围栏代码被当成真声明";
+  EXPECT_EQ(LayoutCount(view), fenced_base) << "fenced code taken for real CSS";
 
   const QString inline_code =
-      QStringLiteral("行内代码 `height:100%` 与 `position:fixed`。");
+      QStringLiteral("Inline code `height:100%` and `position:fixed`.");
   const int inline_base = SetDocument(view, inline_code);
   view.resize(500, 600);
   PumpMs(50);
-  EXPECT_EQ(LayoutCount(view), inline_base) << "行内代码被当成真声明";
+  EXPECT_EQ(LayoutCount(view), inline_base) << "inline code taken for real CSS";
 
-  // 行号模式走 <table class="md-code">，同样要剥掉
+  // Line numbers use <table class="md-code">, which must be stripped too.
   view.SetCodeLineNumbers(true);
   PumpMs(50);
   const int numbered_base = SetDocument(view, fenced);
   view.resize(500, 650);
   PumpMs(50);
-  EXPECT_EQ(LayoutCount(view), numbered_base) << "行号表格代码被当成真声明";
+  EXPECT_EQ(LayoutCount(view), numbered_base) << "numbered code taken for CSS";
 }
 
 TEST(LayoutDebounceTest, ConsecutiveZoomIsMerged) {
@@ -190,7 +192,7 @@ TEST(LayoutDebounceTest, ConsecutiveZoomIsMerged) {
   view.SetZoomFactor(1.3);
   PumpMs(400);
 
-  EXPECT_EQ(LayoutCount(view), base + 1) << "连续缩放应只排最后一档";
+  EXPECT_EQ(LayoutCount(view), base + 1) << "only the last zoom step counts";
   EXPECT_DOUBLE_EQ(view.zoom(), 1.3);
 }
 
@@ -207,7 +209,7 @@ TEST(LayoutDebounceTest, SpacedZoomAppliesEachStep) {
 
   view.SetZoomFactor(1.2);
   PumpMs(300);
-  EXPECT_EQ(LayoutCount(view), count + 2) << "间隔超过窗口的调用应各排一次";
+  EXPECT_EQ(LayoutCount(view), count + 2) << "spaced calls lay out once each";
 }
 
 TEST(LayoutDebounceTest, PendingZoomCostsNoExtraLayoutOnDocumentSwap) {
@@ -219,10 +221,10 @@ TEST(LayoutDebounceTest, PendingZoomCostsNoExtraLayoutOnDocumentSwap) {
 
   view.SetZoomFactor(1.4);
   RenderWaiter waiter(&view);
-  view.SetContent(LongDoc() + QStringLiteral("\n\n追加段落。\n"), QString());
+  view.SetContent(LongDoc() + QStringLiteral("\n\nOne more.\n"), QString());
   waiter.Wait();
   PumpMs(400);
 
-  EXPECT_EQ(LayoutCount(view), base + 1) << "换文档只该有 setHtml 那一次布局";
+  EXPECT_EQ(LayoutCount(view), base + 1) << "only setHtml may lay out the page";
   EXPECT_DOUBLE_EQ(view.zoom(), 1.4);
 }

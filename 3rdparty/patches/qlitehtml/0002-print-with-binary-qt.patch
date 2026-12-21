@@ -13,11 +13,11 @@ Drop the variable and judge by the imported target alone.
      target_compile_definitions(qlitehtml PUBLIC QLITEHTML_STATIC_LIBRARY)
    endif()
 -  if(TARGET Qt${QT_VERSION_MAJOR}::PrintSupport AND QT_FEATURE_printer)
-+  # 本仓改动：去掉原条件里的 AND QT_FEATURE_printer。那个变量只有"自己
-+  # configure 出来的 Qt"才有，官方二进制包不带它——整条判据于是恒假，
-+  # QLITEHTML_HAS_QPRINTER 永远是 0，QLiteHtmlWidget::print() 被编成空操作
-+  # 且不报任何错（本仓就这么静默废掉过打印）。Qt5::PrintSupport 目标在，
-+  # 打印支持就该编上
++  # Local change: dropped AND QT_FEATURE_printer from the condition. Only a
++  # self-configured Qt sets that variable, the official binaries do not, so
++  # the condition was always false, QLITEHTML_HAS_QPRINTER was 0 and
++  # QLiteHtmlWidget::print() silently did nothing. Printing is built whenever
++  # the PrintSupport target exists.
 +  if(TARGET Qt${QT_VERSION_MAJOR}::PrintSupport)
      target_link_libraries(qlitehtml PRIVATE Qt${QT_VERSION_MAJOR}::PrintSupport)
      target_compile_definitions(qlitehtml PRIVATE QLITEHTML_HAS_QPRINTER=1)

@@ -15,16 +15,18 @@
 #include <QStringList>
 #include <QtEndian>
 
-#include "markdown_bytecode.h"
+#include "md_bytecode.h"
 
 namespace {
 
-// 只覆盖 C++ 后处理逻辑的变化：改了清理/内联/画图逻辑就加一。
-// v2：条目从 base64 tag 文本换成 CachedImage 二进制
-// v3：SVG 按 intrinsic/target 缩放，修复 pt 单位公式右侧裁切
+// Covers the C++ post-processing only: raise it when cleaning, inlining or
+// painting changes. v2: entries hold a binary CachedImage instead of base64 tag
+// text. v3: SVGs scale by target/intrinsic size, so pt-sized formulas are not
+// cut off on the right.
 constexpr int kRenderPipelineVersion = 3;
 
-// 每写 N 条才做一次目录扫描；上限小（测试）时每次写都查
+// Scan the directory once every N writes; with a small limit (tests), on every
+// write.
 int PruneCheckEvery(const RenderCacheConfig& config) {
   if (config.max_entries <= 0) {
     return 32;
@@ -90,15 +92,15 @@ QByteArray PayloadHash(const QString& kind) {
     return *cached;
   }
 
-  // 载荷哈希对象是 qjsc 编出的字节码数组（渲染器实际执行的内容）。
-  // 名字参与哈希：载荷集合/顺序变化也要换 key
+  // Hashes the bytecode arrays from qjsc, which is what actually runs. Names
+  // are hashed too, so adding or reordering payloads changes the key.
   struct BytecodePayload {
     const char* name;
     const uint8_t* data;
     uint32_t size;
   };
-  // 两种引擎都可能被运行期选中，所以公式和 Mermaid 都始终把 JS 载荷纳入
-  // 哈希；原生引擎版本由各自的渲染 key 携带。
+  // Either engine may be chosen at run time, so the JS payloads are always part
+  // of the hash. Native engine versions are in the render keys.
   QList<BytecodePayload> payloads;
   if (kind == QLatin1String("formula")) {
     payloads << BytecodePayload{"mathjax-svg.min.js", md_mj, md_mj_size};
@@ -173,8 +175,8 @@ QString MakeRenderCacheKey(const QString& kind, const QString& payload,
 
 namespace {
 
-// 条目布局：magic[8] + layout_w[i32le] + layout_h[i32le] + png_len[i32le]
-// + PNG 字节。自包含，无 sidecar
+// Entry layout: magic[8] + layout_w[i32le] + layout_h[i32le] + png_len[i32le] +
+// PNG bytes. Self-contained, no side file.
 constexpr char kImageMagic[8] = {'Q', 'L', 'I', 'T', 'I', 'M', 'G', '1'};
 constexpr int kImageHeaderSize = 8 + 3 * 4;
 
@@ -203,8 +205,9 @@ bool LoadRenderCacheEntry(const RenderCacheConfig& config, const QString& kind,
     return false;
   }
   const qint64 size = file.size();
-  // 空文件、超过单条预算、magic/长度不符都按 miss 处理，删掉让下一次
-  // 写入覆盖（v1 的 .txt base64 条目因此自然淘汰）
+  // An empty or oversized file, a wrong magic or a wrong length is a miss.
+  // Delete it so the next write replaces it; old v1 .txt entries disappear this
+  // way.
   const bool bad_size = size <= kImageHeaderSize ||
                         (config.max_bytes > 0 && size > config.max_bytes);
   const QByteArray data = bad_size ? QByteArray() : file.readAll();
@@ -268,8 +271,9 @@ void ClearRenderCacheDirectory(const RenderCacheConfig& config) {
   if (root.isEmpty()) {
     return;
   }
-  // 一律只清本模块的两个子目录：默认根目录虽然由本模块独占，但保留空
-  // 根目录无害；显式目录则可能是宿主给的共享位置，更不能整棵删
+  // Only clear this module's two subdirectories. The default root is ours, but
+  // an empty one does no harm; an explicit directory may be shared by the host
+  // and must not be deleted as a whole.
   const QDir root_dir(root);
   for (const char* kind : {"formula", "mermaid"}) {
     QDir(root_dir.filePath(QLatin1String(kind))).removeRecursively();

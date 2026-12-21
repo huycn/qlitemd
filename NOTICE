@@ -9,13 +9,7 @@ components. Their licenses remain in effect for those components.
 - litehtml: BSD-3-Clause
 - gumbo-parser: Apache-2.0 (bundled with litehtml)
 - md4c: MIT (local [~]/[-] task-mark patch in 3rdparty/patches/md4c)
-- quickjs-ng: MIT (source under 3rdparty/quickjs-ng; built when the
-  QuickJS formula or Mermaid backend is selected)
-- QWindowKit: Apache-2.0
-- qmsetup: MIT
-- FluentUIStyle: MIT
-- MiSans: MiSans Font Intellectual Property License (bundled with
-  qt_md_viewer under apps/qt_md_viewer/resources/fonts)
+- quickjs-ng: MIT (source under 3rdparty/quickjs-ng)
 - GoogleTest: BSD-3-Clause
 - resvg: Apache-2.0 OR MIT (prebuilt DLL under 3rdparty/resvg)
 - merman: MIT OR Apache-2.0 (prebuilt DLL under 3rdparty/merman)
@@ -31,9 +25,6 @@ components. Their licenses remain in effect for those components.
 Qt is an external dependency and is not vendored. Qt 5.15 is available
 under the LGPLv3/GPLv3/commercial licenses; users must comply with the
 Qt license that applies to their Qt installation.
-
-The Microsoft Segoe Fluent Icons font is not distributed with qlitemd.
-FluentUIStyle falls back to a system-installed font when present.
 
 Full license texts are kept alongside the vendored sources under
 3rdparty/*/LICENSE or 3rdparty/*/LICENSES, under resources/licenses/

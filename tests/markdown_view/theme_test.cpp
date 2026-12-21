@@ -6,14 +6,15 @@
 
 #include "markdown_theme.h"
 
-// 主题映射是纯查表，但映射错了会让整套样式读不到——qrc 别名与代码里的
-// 路径分居两处，必须有一条断言把它们钉在一起
+// The theme mapping is a plain table, but a mistake in it loses the whole
+// stylesheet. The qrc alias and the path in the code live in two places; this
+// test ties them together.
 namespace {
 
 TEST(MarkdownThemeTest, EveryThemeHasDistinctCss) {
   const MarkdownTheme themes[] = {MarkdownTheme::Light, MarkdownTheme::Dark};
   static_assert(sizeof(themes) / sizeof(themes[0]) == kMarkdownThemeCount,
-                "新增主题后测试与主题表要同步");
+                "update this test and the theme tables for a new theme");
   QSet<int> indices;
   QSet<QString> contents;
   for (const MarkdownTheme theme : themes) {
@@ -23,7 +24,8 @@ TEST(MarkdownThemeTest, EveryThemeHasDistinctCss) {
         << path.toStdString();
     const QString css = QString::fromUtf8(file.readAll());
     EXPECT_FALSE(css.isEmpty()) << path.toStdString();
-    // 每套主题都有正文颜色与代码块背景，且背景色互不相同
+    // Every theme has a text colour and a code block background, and the
+    // backgrounds differ.
     EXPECT_TRUE(css.contains(QLatin1String("body"))) << path.toStdString();
     // Both themes pad the .md-page container and leave its width uncapped:
     // the text fills the view, and a host that wants a reading column caps
@@ -34,8 +36,8 @@ TEST(MarkdownThemeTest, EveryThemeHasDistinctCss) {
     contents.insert(css);
     indices.insert(ThemeIndex(theme));
   }
-  EXPECT_EQ(contents.size(), kMarkdownThemeCount) << "主题样式表不应逐字相同";
-  EXPECT_EQ(indices.size(), kMarkdownThemeCount) << "ThemeIndex 不应撞车";
+  EXPECT_EQ(contents.size(), kMarkdownThemeCount) << "stylesheets must differ";
+  EXPECT_EQ(indices.size(), kMarkdownThemeCount) << "ThemeIndex must be unique";
 }
 
 TEST(MarkdownThemeTest, FormulaColorsAreDistinctAndOpaque) {

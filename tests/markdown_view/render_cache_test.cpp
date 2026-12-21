@@ -10,8 +10,9 @@
 
 #include "markdown_types.h"
 
-// 持久缓存的判据：key 随输入变化、命中/损坏/关闭/淘汰/清理、二进制条目
-// round-trip。目录一律用临时目录，绝不碰用户真实的 CacheLocation
+// Persistent cache: keys follow the input; hits, damaged entries, disabling,
+// eviction and clearing; round trip of binary entries. Always in temporary
+// directories, never the user's real CacheLocation.
 namespace {
 
 RenderCacheConfig ConfigFor(const QString& root) {
@@ -27,7 +28,7 @@ QStringList CacheFiles(const QString& root, const QString& kind) {
   return QDir(QDir(root).filePath(kind)).entryList(QDir::Files);
 }
 
-// 内容无所谓（缓存层不做 PNG 校验），关键是有字节
+// Any bytes will do, since the cache does not check the PNG.
 const QByteArray kPng = QByteArrayLiteral("\x89PNG\r\n\x1a\n fake-bytes");
 
 CachedImage SampleImage() {
@@ -48,7 +49,7 @@ TEST(RenderCacheTest, KeyVariesWithInputs) {
   EXPECT_EQ(base,
             MakeRenderCacheKey(QStringLiteral("formula"), QStringLiteral("x"),
                                QStringLiteral("D|#000000")));
-  // 同一个公式换个颜色/display、换个渲染器或换个源码都必须是新 key
+  // Another colour, display mode, renderer or source must give a new key.
   EXPECT_NE(base,
             MakeRenderCacheKey(QStringLiteral("formula"), QStringLiteral("x"),
                                QStringLiteral("I|#000000")));
@@ -69,7 +70,8 @@ TEST(RenderCacheTest, StoresAndLoadsEntry) {
 
   StoreRenderCacheEntry(config, QStringLiteral("formula"), key, SampleImage());
   ASSERT_EQ(CacheFiles(dir.path(), QStringLiteral("formula")).size(), 1);
-  // v2 起条目是二进制 .bin；v1 的 .txt 命名随流水线版本一并淘汰
+  // Entries are binary .bin files since v2; v1's .txt names went away with the
+  // pipeline version.
   EXPECT_EQ(CacheFiles(dir.path(), QStringLiteral("formula")).at(0),
             key + QStringLiteral(".bin"));
 
@@ -92,7 +94,7 @@ TEST(RenderCacheTest, CorruptEntriesBecomeMissesAndAreRemoved) {
           .filePath(key + QStringLiteral(".bin"));
   ASSERT_TRUE(QDir().mkpath(QFileInfo(path).absolutePath()));
 
-  // magic 不符（含 v1 的 base64 文本条目）
+  // Wrong magic, including v1's base64 text entries.
   {
     QFile file(path);
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
@@ -103,7 +105,7 @@ TEST(RenderCacheTest, CorruptEntriesBecomeMissesAndAreRemoved) {
       LoadRenderCacheEntry(config, QStringLiteral("formula"), key, &loaded));
   EXPECT_FALSE(QFile::exists(path));
 
-  // 截断：header 合法但 PNG 长度对不上
+  // Truncated: valid header, wrong PNG length.
   {
     QFile file(path);
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
@@ -116,7 +118,7 @@ TEST(RenderCacheTest, CorruptEntriesBecomeMissesAndAreRemoved) {
       LoadRenderCacheEntry(config, QStringLiteral("formula"), key, &loaded));
   EXPECT_FALSE(QFile::exists(path));
 
-  // 非法摆放尺寸
+  // Invalid layout size.
   {
     QFile file(path);
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
@@ -129,7 +131,7 @@ TEST(RenderCacheTest, CorruptEntriesBecomeMissesAndAreRemoved) {
       LoadRenderCacheEntry(config, QStringLiteral("formula"), key, &loaded));
   EXPECT_FALSE(QFile::exists(path));
 
-  // 空文件
+  // Empty file.
   {
     QFile file(path);
     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
@@ -171,8 +173,8 @@ TEST(RenderCacheTest, PrunesDownToEightyPercent) {
   QTemporaryDir dir;
   ASSERT_TRUE(dir.isValid());
   const RenderCacheConfig config = ConfigFor(dir.path());
-  // max_entries = 4 → 每写一条就检查一次；超限时删到 80%，之后新写入
-  // 可能把数量重新带到上限，但绝不会超过它
+  // max_entries = 4 checks after every write. Above the limit it deletes down
+  // to 80%; later writes may reach the limit again but never exceed it.
   for (int i = 0; i < 8; ++i) {
     const QString key = MakeRenderCacheKey(
         QStringLiteral("formula"), QString::number(i), QStringLiteral("v"));
@@ -191,7 +193,7 @@ TEST(RenderCacheTest, ConfigFollowsOptions) {
   options.mermaid_cache_entries = 3;
   options.mermaid_cache_bytes = 4096;
 
-  // 清理入口不区分 kind，只需要根目录
+  // Clearing covers all kinds, so it needs only the root directory.
   const RenderCacheConfig root_config = MakeRenderCacheRootConfig(options);
   EXPECT_TRUE(root_config.enabled);
   EXPECT_EQ(root_config.root_directory, options.cache_directory);
@@ -244,5 +246,5 @@ TEST(RenderCacheTest, ClearKeepsForeignFilesInExplicitDirectory) {
       QDir(QDir(dir.path()).filePath(QStringLiteral("formula"))).exists());
   EXPECT_FALSE(
       QDir(QDir(dir.path()).filePath(QStringLiteral("mermaid"))).exists());
-  EXPECT_TRUE(QFile::exists(foreign)) << "显式目录不是本模块独占，不能整目录删";
+  EXPECT_TRUE(QFile::exists(foreign)) << "an explicit directory may be shared";
 }

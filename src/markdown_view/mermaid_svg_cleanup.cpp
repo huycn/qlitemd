@@ -14,11 +14,13 @@
 
 namespace {
 
-// mermaid 的字号默认 16px（主题 CSS 里写死），tspan 上的 em 单位按它换算
+// Mermaid's default font size, fixed in its theme CSS; em units on tspans use
+// it.
 constexpr double kDefaultFontSize = 16.0;
 
-// 属性名在调用点全是常量，正则按名字缓存：清洗一张图要查几十上百次属性，
-// 每次现编译一条正则是纯浪费。worker 各持一份，避免 QHash 竞争
+// Attribute names are constants at every call site, so cache the regex by name:
+// cleaning one diagram looks up attributes hundreds of times. One cache per
+// worker thread avoids races on the QHash.
 QString AttrOf(const QString& tag, const QString& name) {
   thread_local QHash<QString, QRegularExpression> pattern_cache;
   auto pattern = pattern_cache.constFind(name);
@@ -31,7 +33,8 @@ QString AttrOf(const QString& tag, const QString& name) {
   return match.hasMatch() ? match.captured(1) : QString();
 }
 
-// 解析 SVG <length>：认普通数值与 em。认不出来返回 false，调用方保持原值
+// Parses an SVG <length>: plain numbers and em. Returns false for anything
+// else, and the caller keeps its value.
 bool ParseLen(const QString& value, double font_size, double* out) {
   static const QRegularExpression kLen(
       QStringLiteral("^\\s*(-?[\\d.]+)\\s*(em|px)?\\s*$"));
@@ -53,9 +56,11 @@ bool ParseNumber(const QString& value, double* out) {
   return ok;
 }
 
-// 剥掉定位属性，其余（class / font-weight / text-anchor）原样保留
+// Drops positioning attributes and keeps the rest (class, font-weight,
+// text-anchor).
 QString StripPositionAttrs(const QString& tag) {
-  // 四个名字合成一条交替式，一次 remove 搞定；否则每个标签要编译四条正则
+  // One alternation removes all four names; separate patterns would mean four
+  // regexes per tag.
   static const QRegularExpression kPositionAttrs(
       QStringLiteral("\\s+(?:x|y|dx|dy)\\s*=\\s*\"[^\"]*\""));
   QString out = tag;
@@ -63,8 +68,8 @@ QString StripPositionAttrs(const QString& tag) {
   return out;
 }
 
-// 取出标签里的属性串（不含 <name 与结尾的 > 或 />）：存属性就只存属性，
-// 拼回去时才不会出现 "<tspan<tspan …" 这种非法结构
+// Returns a tag's attribute string without "<name" and the closing ">" or "/>".
+// Storing attributes only avoids invalid output like "<tspan<tspan ...".
 QString TagAttrs(const QString& tag) {
   const int start = tag.indexOf(QChar(' '));
   if (start < 0) {
@@ -77,8 +82,8 @@ QString TagAttrs(const QString& tag) {
   return tag.mid(start, end - start);
 }
 
-// 合并两个开标签的属性（后者覆盖同名），保持出现顺序：重复属性会让 XML
-// 解析直接报错，不能简单拼接
+// Merges the attributes of two opening tags in order; the second wins. Plain
+// concatenation could repeat an attribute, which is an XML error.
 QString MergeTags(const QString& base_tag, const QString& over_tag) {
   QStringList order;
   QHash<QString, QString> attrs;
@@ -106,12 +111,13 @@ QString MergeTags(const QString& base_tag, const QString& over_tag) {
   return out;
 }
 
-// ---- 文本定标 ----
+// ---- Text positions ----
 //
-// mermaid 把真正的基线写在定位 tspan 上（<text y="-10.1"><tspan x="0"
-// y="-0.1em" dy="1.1em">）。按 SVG 规范 x/y 是绝对覆盖、dx/dy 相对累加，
-// 而 Qt 的 QSvgTspan 不存这四个属性，一个 <text> 下所有 tspan 都被当同一行画
-// 在 <text> 自己的坐标上——不烘焙就会整体偏高约 24 单位。
+// Mermaid puts the real baseline on positioned tspans (<text y="-10.1"><tspan
+// x="0" y="-0.1em" dy="1.1em">). In SVG x/y are absolute and dx/dy add up, but
+// Qt's QSvgTspan stores none of the four and draws all tspans of a <text> on
+// one line at the <text>'s own position. Without baking them in, labels sit
+// about 24 units too high.
 
 struct TextPos {
   double x = 0.0;
@@ -151,7 +157,7 @@ double FontSizeOf(const QString& tag, double fallback) {
   return fallback;
 }
 
-// 行内容里的嵌套 tspan 只留样式（位置已经烘焙到 <text> 上了）
+// Nested tspans keep only their style; the position is on <text> already.
 QString StripNestedPositions(const QString& content) {
   static const QRegularExpression kTspan(QStringLiteral("<tspan\\b([^>]*)>"));
   QString out;
@@ -169,15 +175,16 @@ QString StripNestedPositions(const QString& content) {
 }
 
 struct RowSpan {
-  QString open_tag;  // 只存属性串
+  QString open_tag;  // Attribute string only.
   QString content;
-  QString raw;  // 整段（含 tspan 外壳）
+  QString raw;  // The whole piece, tspan tags included.
 };
 
-// 切出 <text> 里的顶层 tspan（mermaid 每行一个，内部再套 run）
+// Splits out the top-level tspans of a <text>: Mermaid writes one per line,
+// with runs nested inside.
 QVector<RowSpan> TopLevelTspans(const QString& inner) {
-  // 第一个候选连自闭合的 <tspan .../> 一起吃（[^>]* 会把结尾的 / 一并吞掉），
-  // 是不是自闭合由下面的 endsWith("/>") 判
+  // The first candidate also matches a self-closing <tspan .../>, because [^>]*
+  // takes in the final slash; the endsWith("/>") below tells them apart.
   static const QRegularExpression kTag(
       QStringLiteral("<tspan\\b[^>]*/?>|</tspan>"));
   QVector<RowSpan> rows;
@@ -222,10 +229,11 @@ QVector<RowSpan> TopLevelTspans(const QString& inner) {
   return rows;
 }
 
-// 行的正文。两条硬规矩：Qt 只接受 tspan 作为 <text> 的直接孩子，嵌套会报
-// "Could not add child element ... types are incorrect"（所以行里已经有 run
-// tspan 就摊平）；而外壳又不能丢——CSS 常按 "text.actor>tspan" 定位，少一层
-// 规则就匹配不上，actor 名字会退回盒子的填充色（所以叶子行要包一层）
+// The content of a line. Qt accepts tspans only as direct children of <text>;
+// nesting gives "Could not add child element ... types are incorrect", so a
+// line that contains runs is flattened. The outer tspan cannot simply go,
+// though: CSS selects "text.actor>tspan", and without that level actor names
+// fall back to the box's fill colour. So a leaf line gets wrapped.
 QString RowBody(const RowSpan& row) {
   const QString body = StripNestedPositions(row.content);
   if (row.content.contains(QLatin1String("<tspan"))) {
@@ -241,9 +249,9 @@ QString BakeTextElement(const QString& open_tag, const QString& inner) {
   AccumulateAttrs(open_tag, font_size, &base);
   const QString head = StripPositionAttrs(open_tag);
 
-  // xml:space="preserve"：mermaid 把 run 之间的空格写在后一个 run 开头
-  // （" " + content），Qt 默认空白模式会吃掉它，"+String name" 会变成
-  // "+Stringname"
+  // xml:space="preserve": Mermaid puts the space between runs at the start of
+  // the next run (" " + content). Qt's default mode drops it, which turns
+  // "+String name" into "+Stringname".
   const QString base_attrs = head + QStringLiteral(" xml:space=\"preserve\"");
   auto build_text = [&](const TextPos& pos, const QString& over_attrs,
                         const QString& body) {
@@ -266,7 +274,8 @@ QString BakeTextElement(const QString& open_tag, const QString& inner) {
     out += build_text(pos, StripPositionAttrs(row.open_tag), RowBody(row));
     covered += row.raw;
   }
-  // 兜底：tspan 之外还挂着散字（mermaid 现在不这么写，丢了就是静默掉字）
+  // Fallback for text outside any tspan. Mermaid does not write that now, but
+  // dropping it would silently lose text.
   QString residual = inner;
   residual.remove(covered);
   if (!residual.trimmed().isEmpty()) {
@@ -292,22 +301,23 @@ QString BakeTextPositions(const QString& svg) {
   return out;
 }
 
-// ---- marker 内联 ----
+// ---- Marker inlining ----
 //
-// 展开成 <g transform="translate(端点) rotate(方向) scale(viewBox→viewport)
-// translate(-refX,-refY)">内容</g>，几何按 marker 的真实定义算，不硬编码三角形
+// Expands to <g transform="translate(end point) rotate(direction) scale(viewBox
+// to viewport) translate(-refX,-refY)">content</g>. The geometry comes from the
+// marker's own definition, not from a hard-coded triangle.
 
 struct MarkerDef {
-  QString attrs;  // 开标签属性（CSS 内联后的样式已经在里面）
+  QString attrs;  // Opening tag's attributes, inlined CSS included.
   QString content;
   double ref_x = 0.0;
   double ref_y = 0.0;
   double vb_w = 0.0;
   double vb_h = 0.0;
   bool has_view_box = false;
-  double width = 3.0;  // markerWidth / markerHeight 的缺省值是 3
+  double width = 3.0;  // markerWidth and markerHeight default to 3.
   double height = 3.0;
-  bool stroke_units = true;  // markerUnits 缺省 strokeWidth
+  bool stroke_units = true;  // markerUnits defaults to strokeWidth.
   bool auto_start_reverse = false;
 };
 
@@ -325,8 +335,8 @@ QHash<QString, MarkerDef> ParseMarkers(const QString& svg) {
       continue;
     }
     MarkerDef def;
-    // 原样留着：marker 上没有 x/y/dx/dy，该剥的 id/refX/refY/marker*/orient 等
-    // 在展开时由 MarkerStyleAttrs 一并处理
+    // Keep as is: a marker has no x/y/dx/dy, and MarkerStyleAttrs drops id,
+    // refX, refY, marker*, orient and the like when expanding.
     def.attrs = tag;
     def.content = match.captured(2);
     ParseNumber(AttrOf(tag, QStringLiteral("refX")), &def.ref_x);
@@ -356,7 +366,8 @@ QHash<QString, MarkerDef> ParseMarkers(const QString& svg) {
   return defs;
 }
 
-// 端点：<line> 直接读 x1/y1/x2/y2，<path>/<polyline> 从坐标对里取
+// End points: x1/y1/x2/y2 for <line>, coordinate pairs for <path> and
+// <polyline>.
 QVector<QPointF> ShapePoints(const QString& tag) {
   QVector<QPointF> pts;
   static const QRegularExpression kPair(
@@ -404,8 +415,8 @@ double StrokeWidthOf(const QString& tag) {
   return 1.0;
 }
 
-// 只留样式类属性：id 会和别的引用重名，marker* / viewBox / orient 已经被消化
-// 进 transform 了，挂在 <g> 上只会误导
+// Keeps style attributes only. An id would clash with other references, and
+// marker*, viewBox and orient are already part of the transform.
 QString MarkerStyleAttrs(const QString& tag) {
   static const QRegularExpression kDrop(QStringLiteral(
       "\\s+(id|refX|refY|markerWidth|markerHeight|markerUnits|orient|"
@@ -415,9 +426,10 @@ QString MarkerStyleAttrs(const QString& tag) {
   return out;
 }
 
-// anchor：参考点（refX/refY 对齐的那个顶点）；dir_in：该顶点处**路径前进
-// 方向**——起点也要取前进方向，只有 orient="auto-start-reverse" 才翻 180°，
-// 取反了箭头会画到路径另一侧
+// anchor is the vertex that refX/refY aligns with. dir_in is the path's
+// direction of travel there, for the start point too; only
+// orient="auto-start-reverse" turns it by 180 degrees. Getting it wrong draws
+// the arrow on the other side of the path.
 QString EmitMarker(const MarkerDef& def, const QPointF& anchor,
                    const QPointF& dir_in, bool reverse, double stroke_width) {
   const double len = std::hypot(dir_in.x(), dir_in.y());
@@ -425,7 +437,8 @@ QString EmitMarker(const MarkerDef& def, const QPointF& anchor,
     return QString();
   }
   const QPointF dir = dir_in / len;
-  constexpr double kPi = 3.14159265358979323846;  // MSVC 的 <cmath> 不给 M_PI
+  // MSVC's <cmath> has no M_PI.
+  constexpr double kPi = 3.14159265358979323846;
   double angle = std::atan2(dir.y(), dir.x()) * 180.0 / kPi;
   if (reverse) {
     angle += 180.0;
@@ -433,9 +446,10 @@ QString EmitMarker(const MarkerDef& def, const QPointF& anchor,
 
   double sx = 1.0;
   double sy = 1.0;
-  // 对齐平移只有 −ref：refX/refY 与 marker 内容同处 viewBox 坐标系，而
-  // V(p)−V(ref) = scale·(p−ref)，viewBox 的平移项在差里相消——它只贡献
-  // 缩放。把 vb 原点塞进平移会让 marker 整体偏移 −scale·vb
+  // The alignment only needs -ref. refX/refY share the viewBox coordinates with
+  // the marker's content, and in V(p) - V(ref) = scale * (p - ref) the viewBox
+  // translation cancels out, leaving only its scale. Adding the vb origin would
+  // shift the marker by -scale * vb.
   double tx = def.ref_x;
   double ty = def.ref_y;
   if (def.has_view_box) {
@@ -466,17 +480,19 @@ QString EmitMarker(const MarkerDef& def, const QPointF& anchor,
 QString CleanSvg(const QString& svg) {
   QString out = svg;
 
-  // 1) 删 edgeLabel 背景 rect：无尺寸的会被 QSvgRenderer 画成灰块/黑块
+  // 1) Drop edgeLabel background rects: without a size QSvgRenderer paints them
+  // as grey or black blocks.
   static const QRegularExpression kBgRect(
       QStringLiteral("<rect\\b(?=[^>]*\\bclass=\"background\")[^>]*>"
                      "\\s*(?:</rect>)?"),
       QRegularExpression::DotMatchesEverythingOption);
   out.replace(kBgRect, QString());
 
-  // 2) tspan 的位置烘焙回 <text>（Qt 不认 tspan 的 x/y/dy）
+  // 2) Bake tspan positions into <text> (Qt ignores x/y/dy on tspans).
   out = BakeTextPositions(out);
 
-  // 3) stroke-dasharray=0 会让 QSvgRenderer 什么都不画（mermaid 用 0 表示实线）
+  // 3) stroke-dasharray=0 makes QSvgRenderer draw nothing; Mermaid means a
+  // solid line.
   out.replace(QStringLiteral("stroke-dasharray=\"0\""),
               QStringLiteral("stroke-dasharray=\"none\""));
   out.replace(QStringLiteral("stroke-dasharray:0;"),
@@ -484,7 +500,8 @@ QString CleanSvg(const QString& svg) {
   out.replace(QStringLiteral("stroke-dasharray:0\""),
               QStringLiteral("stroke-dasharray:none\""));
 
-  // marker 定义先留着：InlineSvgMarkers 还要读它，而它必须等 CSS 内联之后跑
+  // Keep the marker definitions: InlineSvgMarkers still reads them, and it has
+  // to run after CSS inlining.
   return out;
 }
 
@@ -523,7 +540,8 @@ QString InlineSvgMarkers(const QString& svg) {
       const QString kind = ref.captured(1);
       const QString id = ref.captured(2);
       const bool start_side = kind == QLatin1String("start");
-      // 定义找不到就只清引用，别留悬空 marker
+      // Without a definition just remove the reference, leaving no dangling
+      // marker.
       if (!defs.contains(id) || pts.size() < 2) {
         continue;
       }
@@ -532,9 +550,10 @@ QString InlineSvgMarkers(const QString& svg) {
             EmitMarker(defs.value(id), pts.first(), pts.at(1) - pts.first(),
                        defs.value(id).auto_start_reverse, stroke_width);
       } else if (kind == QLatin1String("mid")) {
-        // 中间拐点：每个都画一个，方向取入/出两段的角平分线（SVG 规范是
-        // 两方向单位向量之和）。auto-start-reverse 在 mid 上视同 auto。
-        // 完全折返的拐点两向量相消，EmitMarker 会因长度为 0 拒画
+        // Inner vertices: one marker each, along the bisector of the incoming
+        // and outgoing segments (in SVG, the sum of the two unit vectors).
+        // auto-start-reverse acts like auto here. A full reversal sums to zero,
+        // and EmitMarker draws nothing for zero length.
         for (int i = 1; i + 1 < pts.size(); ++i) {
           arrows += EmitMarker(
               defs.value(id), pts.at(i),
@@ -550,9 +569,10 @@ QString InlineSvgMarkers(const QString& svg) {
     cleaned.remove(kRef);
     out += cleaned;
 
-    // 箭头必须是图形的**兄弟**节点：塞进 <line>/<path> 里面 SVG 根本不画。
-    // 图形可能有子内容（<title>、注释），先把内容与闭合标签原样搬完，再把
-    // 箭头放到闭合标签之后；自闭合标签没有闭合标签，箭头直接跟在后面
+    // The arrow must be a sibling of the shape: SVG does not draw it inside
+    // <line> or <path>. The shape may have children (<title>, comments), so
+    // copy them and the closing tag first and add the arrow after. A
+    // self-closing tag is followed by the arrow directly.
     const QString close_tag =
         QStringLiteral("</") + match.captured(1) + QChar('>');
     if (!tag.trimmed().endsWith(QLatin1String("/>"))) {
@@ -567,7 +587,7 @@ QString InlineSvgMarkers(const QString& svg) {
   }
   out += svg.mid(pos);
 
-  // 定义删干净：留着会被 QSvgRenderer 当普通节点画到原点
+  // Remove the definitions, or QSvgRenderer paints them at the origin.
   static const QRegularExpression kMarkerDef(
       QStringLiteral("<marker\\b[^>]*>.*?</marker>"),
       QRegularExpression::DotMatchesEverythingOption);
@@ -577,8 +597,9 @@ QString InlineSvgMarkers(const QString& svg) {
 
 namespace {
 
-// 支持的选择器只有 mermaid 实际用到的那几类：#id、.class、tag、tag.class，
-// 以及后代组合与子选择器 >。伪类、属性选择器、@ 规则一律放弃。
+// Supports only the selectors Mermaid uses: #id, .class, tag, tag.class, plus
+// the descendant and child (>) combinators. Pseudo-classes, attribute selectors
+// and @ rules are skipped.
 struct SimpleSelector {
   QString id;
   QString tag;
@@ -587,7 +608,7 @@ struct SimpleSelector {
 
 struct SelectorPart {
   SimpleSelector sel;
-  bool direct_child = false;  // 与前一部分之间有 '>'
+  bool direct_child = false;  // '>' between this and the previous part.
 };
 
 struct ElementInfo {
@@ -597,9 +618,9 @@ struct ElementInfo {
 };
 
 struct CssRule {
-  QVector<SelectorPart> chain;  // 从祖先到后代
-  // specificity 三元组 (id, class, tag)，跨整条链累加——同属性按它决胜，
-  // 而不是文档顺序
+  QVector<SelectorPart> chain;  // Ancestor to descendant.
+  // Specificity (id, class, tag), summed over the chain. It decides between
+  // rules for the same property, before document order.
   int spec_ids = 0;
   int spec_classes = 0;
   int spec_tags = 0;
@@ -653,11 +674,11 @@ bool ParseSimple(const QString& part, SimpleSelector* out) {
 
 void ParseDecls(const QString& body, QHash<QString, QString>* decls,
                 QSet<QString>* important) {
-  // 不传 SkipEmptyParts：Qt::SkipEmptyParts 要 5.14，QString::SkipEmptyParts
-  // 在 5.15 又弃用（同 code_highlighter.cpp 的口径），空项在这里跳过
-  // TODO: 这里按 ';' 硬切，CSS 值里带引号的分号（合法但罕见，如
-  // content:"a;b"）会被切碎。mermaid 现在的输出没这种写法，真遇到再补一个
-  // 带引号状态的扫描
+  // No SkipEmptyParts: Qt::SkipEmptyParts needs 5.14 and
+  // QString::SkipEmptyParts is deprecated in 5.15, so empty parts are skipped
+  // below. TODO: this splits at every ';', which breaks a quoted one (legal but
+  // rare, as in content:"a;b"). Mermaid does not write that now; if it does,
+  // scan with quote state.
   const QStringList parts = body.split(QChar(';'));
   for (const QString& p : parts) {
     const int colon = p.indexOf(QChar(':'));
@@ -675,9 +696,9 @@ void ParseDecls(const QString& body, QHash<QString, QString>* decls,
       value = value.trimmed();
       is_important = true;
     }
-    // 同一块内 importance 先于顺序比较：前面已标记 !important 的属性，
-    // 后面的普通声明压不动它（CSS 层叠先比 origin+importance，再比顺序）。
-    // 照搬"后写覆盖"会把 "color:red !important; color:blue" 输出成 blue
+    // Within a block, importance comes before order: a later normal declaration
+    // cannot override an earlier !important one. Plain "last wins" would turn
+    // "color:red !important; color:blue" into blue.
     if (!is_important && important->contains(prop)) {
       continue;
     }
@@ -688,7 +709,8 @@ void ParseDecls(const QString& body, QHash<QString, QString>* decls,
   }
 }
 
-// 选择器规范化：'text.actor>tspan' → 按空白切分时 '>' 要能独立成 token
+// Normalizes a selector such as 'text.actor>tspan' so that splitting on spaces
+// yields '>' as its own token.
 QVector<CssRule> ParseCssRules(const QString& css) {
   QVector<CssRule> rules;
   int i = 0;
@@ -795,7 +817,8 @@ bool MatchSimple(const ElementInfo& e, const SimpleSelector& s) {
   return true;
 }
 
-// 从右往左匹配整条链：只匹配最后一段会漏掉 "#m0 .node rect" 这类规则
+// Matches the whole chain from right to left; checking only the last part would
+// miss rules like "#m0 .node rect".
 bool MatchChain(const QVector<ElementInfo>& stack, const CssRule& rule) {
   if (rule.chain.isEmpty() || stack.isEmpty()) {
     return false;
@@ -871,16 +894,17 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
   }
   svg_without_style.append(svg.constData() + pos, svg.size() - pos);
 
-  // 实体先解码再解析：font-family:&quot;trebuchet ms&quot; 里的那个 ';' 是实体
-  // 的一部分，按 CSS 语法切分会把值截成 &quot，属性损坏、整份 SVG 解析失败
+  // Decode entities before parsing: the ';' in font-family:&quot;trebuchet
+  // ms&quot; belongs to the entity. Splitting there cuts the value at &quot,
+  // which corrupts the attribute and makes the whole SVG fail to parse.
   css = UnescapeHtml(css);
 
   const QVector<CssRule> parsed = ParseCssRules(css);
   if (parsed.isEmpty()) {
     return svg_without_style;
   }
-  // 同属性按 specificity 决胜、同 specificity 按文档顺序：排序一次，
-  // 下面的应用循环顺序本身就成了优先级
+  // Specificity decides, then document order. After sorting once, the order of
+  // the loop below is the priority.
   QVector<CssRule> rules = parsed;
   std::stable_sort(rules.begin(), rules.end(),
                    [](const CssRule& a, const CssRule& b) {
@@ -893,9 +917,10 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
                      return a.spec_tags < b.spec_tags;
                    });
 
-  // 规则按最右一段选择器建索引：元素只查命中的少数候选，不再遍历全部
-  // 规则（大图是几百元素 × 几百规则）。rules 已按层叠顺序排好，候选下标
-  // 排序后逐个应用即与"全量遍历"结果一致
+  // Index rules by their rightmost selector, so an element checks only a few
+  // candidates instead of every rule (large diagrams have hundreds of both).
+  // Rules are already in cascade order, so applying the sorted candidate
+  // indices gives the same result as walking all of them.
   QHash<QString, QVector<int>> rules_by_id;
   QHash<QString, QVector<int>> rules_by_class;
   QHash<QString, QVector<int>> rules_by_tag;
@@ -905,8 +930,8 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
     if (!last.id.isEmpty()) {
       rules_by_id[last.id].append(r);
     } else if (!last.classes.isEmpty()) {
-      // 只按第一个 class 建索引就够：元素要命中规则必须同时具备全部
-      // class，因此必然具备第一个
+      // The first class is enough for the index: a matching element has all the
+      // classes, so it has the first.
       rules_by_class[last.classes.first()].append(r);
     } else if (!last.tag.isEmpty()) {
       rules_by_tag[last.tag].append(r);
@@ -921,7 +946,8 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
   static const QRegularExpression kAttr(
       QStringLiteral("([a-zA-Z][a-zA-Z0-9:_-]*)\\s*=\\s*\"([^\"]*)\""));
 
-  // 这些属性除了 style 之外还要单独写一份属性：QSvgRenderer 认属性不认 style
+  // These properties are also written as attributes, because QSvgRenderer reads
+  // attributes, not style.
   static const char* const kPresAttrs[] = {"fill",
                                            "stroke",
                                            "stroke-width",
@@ -962,7 +988,8 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
       if (!stack.isEmpty()) {
         stack.removeLast();
       }
-      // 直接按区间追加，省掉 captured(0) 的临时 QString
+      // Append the range directly, without the temporary QString of
+      // captured(0).
       out.append(svg_without_style.constData() + match.capturedStart(),
                  match.capturedLength());
       continue;
@@ -992,11 +1019,12 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
     QSet<QString> important;
     ParseDecls(UnescapeHtml(attrs.value(QStringLiteral("style"))), &decls,
                &important);
-    // 内联 style 的层叠位次：高于一切"规则 normal"，且内联 !important
-    // 高于外部 !important——style 属性的 specificity 是 (1,0,0,0) 级，
-    // 在 author 源里就是天花板。这两套键要从初始解析里记下来——后面
-    // decls 会被规则逐步覆盖，分不清谁是内联带来的。
-    // 不用迭代器构造：显式循环不依赖较新的 Qt 版本，各支持版本行为一致
+    // Inline style beats every normal rule, and inline !important beats
+    // external !important: a style attribute has specificity (1,0,0,0), the
+    // highest in the author origin. Record both key sets from the initial
+    // parse, since the rules overwrite decls below and its origin would be
+    // lost. An explicit loop instead of the iterator constructor behaves the
+    // same on every supported Qt version.
     QSet<QString> inline_keys;
     QSet<QString> inline_important;
     for (auto dit = decls.constBegin(); dit != decls.constEnd(); ++dit) {
@@ -1053,8 +1081,8 @@ QString InlineSvgCss(const QString& svg, const QString& font_family) {
       }
     }
 
-    // 强制字体族：放在所有规则之后，不依赖 Qt 会不会从祖先继承 font-family，
-    // 也不受上面这层"文档顺序决胜"的层叠偏差影响
+    // Force the font family after all rules, so it depends neither on whether
+    // Qt inherits font-family nor on the cascade above.
     if (!font_family.isEmpty()) {
       decls[QStringLiteral("font-family")] = font_family;
       important.remove(QStringLiteral("font-family"));

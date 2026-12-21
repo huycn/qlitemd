@@ -1,6 +1,7 @@
 #include "md_mermaid.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -33,6 +34,19 @@ class RecordingMetrics : public MdFontMetrics {
 };
 
 #if defined(QLITEMD_MDHTML_MERMAID_MERMAN) || defined(QLITEMD_MDHTML_QUICKJS)
+
+// Blanks the root id, which counts up with every render and prefixes the
+// ids and CSS selectors inside the SVG.
+std::string WithoutId(std::string svg) {
+  const std::string marker = "id=\"";
+  const std::size_t start = svg.find(marker) + marker.size();
+  const std::string id = svg.substr(start, svg.find('"', start) - start);
+  for (std::size_t at = svg.find(id); at != std::string::npos;
+       at = svg.find(id, at)) {
+    svg.erase(at, id.size());
+  }
+  return svg;
+}
 
 TEST(MdMermaidTest, RendersSvgForBothThemes) {
   auto metrics = std::make_shared<RecordingMetrics>();
@@ -109,6 +123,74 @@ TEST(MdMermaidTest, LargerLabelsKeepTheirWrapPoints) {
 }
 
 #endif
+
+TEST(MdMermaidTest, RendersOtherDiagramKinds) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  const char* const sources[] = {
+      "sequenceDiagram\n    Alice->>Bob: hi\n    Bob-->>Alice: ok\n",
+      "classDiagram\n  class Base {\n    +Run() void\n  }\n"
+      "  Base <|-- Child\n  Base : <<widget>>\n",
+      // YAML front matter must stay ahead of the injected theme directive.
+      "---\ntitle: demo\n---\nflowchart LR\n    X --> Y\n",
+  };
+  for (const char* source : sources) {
+    for (const MdMermaidBackend mode :
+         {MdMermaidBackend::kNative, MdMermaidBackend::kQuickjs}) {
+      const MdMermaidResult result =
+          engine.Render(source, MdTheme::Light, mode);
+      ASSERT_TRUE(result.ok) << source << result.error;
+      EXPECT_GT(result.svg.width, 0) << source;
+      EXPECT_GT(result.svg.height, 0) << source;
+    }
+  }
+}
+
+// The theme is a per-diagram directive: switching themes on one engine must
+// not affect later renders. Equal input also has to give equal output, or
+// the caches would be wrong.
+TEST(MdMermaidTest, ThemesDoNotLeakAcrossRenders) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  const char* const source = "flowchart LR\n    X --> Y\n";
+  for (const MdMermaidBackend mode :
+       {MdMermaidBackend::kNative, MdMermaidBackend::kQuickjs}) {
+    const MdMermaidResult light = engine.Render(source, MdTheme::Light, mode);
+    const MdMermaidResult dark = engine.Render(source, MdTheme::Dark, mode);
+    ASSERT_TRUE(light.ok) << light.error;
+    ASSERT_TRUE(dark.ok) << dark.error;
+    EXPECT_NE(WithoutId(light.svg.svg), WithoutId(dark.svg.svg));
+    EXPECT_EQ(WithoutId(engine.Render(source, MdTheme::Light, mode).svg.svg),
+              WithoutId(light.svg.svg));
+    EXPECT_EQ(WithoutId(engine.Render(source, MdTheme::Dark, mode).svg.svg),
+              WithoutId(dark.svg.svg));
+  }
+}
+
+// A rejected diagram must settle right away. When mermaid.js's error path did
+// not, one bad diagram ran the job loop for up to 30 seconds.
+TEST(MdMermaidTest, RenderErrorSettlesPromptly) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(engine
+                   .Render("notadiagram\n    A --> B\n", MdTheme::Light,
+                           MdMermaidBackend::kQuickjs)
+                   .ok);
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+// Mermaid may accept or reject these; they only must not crash or claim
+// success without a picture.
+TEST(MdMermaidTest, MalformedCodeNeverCrashes) {
+  auto metrics = std::make_shared<RecordingMetrics>();
+  MdMermaidEngine engine(metrics);
+  for (const char* source :
+       {"flowchart TD\n    A[\n", "sequenceDiagram\n    ???\n", ""}) {
+    const MdMermaidResult result = engine.Render(source, MdTheme::Light);
+    EXPECT_TRUE(!result.ok || result.svg.width > 0) << source;
+  }
+}
 
 TEST(MdMermaidTest, InvalidSourceFails) {
   auto metrics = std::make_shared<RecordingMetrics>();

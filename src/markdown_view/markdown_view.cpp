@@ -32,18 +32,14 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
-#include "code_highlighter.h"
-#include "formula_renderer.h"
 #include "html_escape.h"
 #include "markdown_fonts.h"
 #include "markdown_render_context.h"
 #include "markdown_render_context_internal.h"
 #include "markdown_theme.h"
-#include "markdown_to_html.h"
 #include "markdown_types.h"
 #include "md_pipeline.h"
 #include "md_types.h"
-#include "mermaid_renderer.h"
 #if defined(QLITEMD_MDHTML_SVG_QTSVG)
 #include "mermaid_svg_cleanup.h"
 #endif
@@ -51,6 +47,7 @@
 #include "qt_md_font_metrics.h"
 #include "render_cache.h"
 #include "render_diagnostics.h"
+#include "render_keys.h"
 #include "svg_rasterizer.h"
 
 namespace {
@@ -144,7 +141,8 @@ struct MdViewCorePrepared {
 
 namespace {
 
-// "先删后建"保存的等待节奏：每 100ms 看一次，最多等 5 秒
+// Waiting for a delete-and-recreate save: check every 100 ms for up to 5
+// seconds.
 constexpr int kReloadIntervalMs = 100;
 constexpr int kReloadMaxAttempts = 50;
 // How long the file and its folder must be quiet before the file is read
@@ -152,15 +150,17 @@ constexpr int kReloadMaxAttempts = 50;
 // one reload per burst keeps the view from re-rendering mid-save.
 constexpr int kSettleDelayMs = 500;
 
-// 缩放：步进 1.1 倍，范围与上游示例一致；再大中文会糊、再小认不出字
+// Zoom in steps of 1.1. Text gets blurry above this range and unreadable below.
 constexpr qreal kZoomStep = 1.1;
 constexpr qreal kZoomMin = 0.3;
 constexpr qreal kZoomMax = 5.0;
-// 连续缩放停止多久后应用最后一档：太短会把每格滚轮都排一次
+// Apply the last zoom step this long after zooming stops; too short and every
+// wheel notch lays out the page.
 constexpr int kZoomApplyDelayMs = 150;
 
-// qrc 读不出来是构建问题、运行时几乎不会发生，但"样式全丢"比"丑一点"
-// 严重得多（表格/代码块/图都会失去排版），退回一份最小样式并留痕
+// An unreadable qrc file is a build problem and should not happen at run time,
+// but losing all styles breaks the layout of tables, code and images. Fall back
+// to a minimal stylesheet and log it.
 QString LoadCssResource(const QString& path) {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -183,17 +183,13 @@ QString LoadCssResource(const QString& path) {
   return QString::fromUtf8(file.readAll());
 }
 
-// qrc 里的主题样式，每个主题只读一次（qrc 的内容不会变）
+// Theme CSS from qrc, read once per theme since it cannot change.
 const QString& DefaultCssFromResources(MarkdownTheme theme) {
   static const QString kCss[kMarkdownThemeCount] = {
       LoadCssResource(ThemeCssResource(MarkdownTheme::Light)),
       LoadCssResource(ThemeCssResource(MarkdownTheme::Dark)),
   };
   return kCss[ThemeIndex(theme)];
-}
-
-QString RenderIdentity(MarkdownRenderKind kind, const QString& key) {
-  return QString::number(static_cast<int>(kind)) + QLatin1Char('\n') + key;
 }
 
 QUrl BaseUrlForDir(const QString& base_dir) {
@@ -272,8 +268,9 @@ QString CssOverridePath() {
   return kPath;
 }
 
-// 覆盖生效时主题只切公式/Mermaid，CSS 不动；非 Light 主题会静默错位，
-// 所以切换时提示一次（每个进程一次，别刷屏）
+// With the override active, a theme change only affects formulas and Mermaid,
+// so any theme but Light would silently mismatch the CSS. Warn once per
+// process.
 void WarnThemeCssMismatch() {
   static bool warned = false;
   if (warned) {
@@ -284,11 +281,12 @@ void WarnThemeCssMismatch() {
                 " SetTheme only changes formula/mermaid colors";
 }
 
-// MD_MARKDOWN_CSS=<文件>：存在就覆盖 qrc 里的样式——调样式不用重编，发布
-// 默认关闭（与 MD_MERMAID_DUMP 同一个模式）。环境变量读一次；**文件**按
-// 变更时间缓存——没变不读盘（每次 ApplyDocument 现读是白读），变了立即
-// 跟上，"改完重开文档就生效"的调样式工作流不破坏。设了但读不了就落回 qrc。
-// 覆盖生效时 theme 参数被忽略：只换 CSS，不换公式/Mermaid 配色
+// MD_MARKDOWN_CSS=<file> overrides the qrc styles, to tune CSS without
+// rebuilding; it is off by default, like MD_MERMAID_DUMP. The variable is read
+// once. The file is cached by modification time, so ApplyDocument does not
+// reread it but an edit shows when the document is reopened. An unreadable file
+// falls back to qrc. The theme argument is ignored while the override is
+// active: only the CSS is replaced, not the formula and Mermaid colours.
 QString LoadDefaultCss(MarkdownTheme theme) {
   const QString override_path = CssOverridePath();
   if (!override_path.isEmpty()) {
@@ -304,7 +302,7 @@ QString LoadDefaultCss(MarkdownTheme theme) {
       if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         qWarning() << "markdown: MD_MARKDOWN_CSS set but unreadable,"
                    << override_path;
-        // 失败态不缓存，文件回来了直接用
+        // Failures are not cached, so the file is used once it is back.
         return DefaultCssFromResources(theme);
       }
       cached_css = QString::fromUtf8(file.readAll());
@@ -325,9 +323,10 @@ QColor SearchHighlightColor(MarkdownTheme theme) {
 }
 
 QString WrapDocument(const QString& body, const QString& css) {
-  // 正文包一层 .md-page：内边距（以及宿主要的限宽/居中）都在这一层做。qlitehtml
-  // 里 body 的尺寸恒等于视口（container_qpainter.cpp 的 hit-test 注释），body
-  // 上写 max-width 与自动边距不可靠，必须用普通 div
+  // The body is wrapped in .md-page, which carries the padding and any width
+  // limit or centring the host wants. In qlitehtml body is always the size of
+  // the viewport (see the hit-test comment in container_qpainter.cpp), so
+  // max-width and auto margins do not work on it; a normal div does.
   return QStringLiteral(
              "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
              "<style>%1</style></head><body>"
@@ -631,12 +630,12 @@ QString BrokenImageLabel(const QString& alt, const QUrl& url) {
 
 }  // namespace
 
-// 实现见头文件注释（两道闸）。留在自由函数里是为了可测：资源回调是
-// qlitehtml 的私有路径，单测从这层进去就够了
+// The header describes the two guards. This is a free function so tests can
+// call it; the resource callback itself is private to qlitehtml.
 QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir) {
-  // 公式图是 data URI 内联进来的（formula_renderer 产出），这里解码还原。
-  // 用 data URI 而不是自定义 scheme，是因为后者会被 qlitehtml 当主机名做
-  // 浏览器式扩展（实测 mj://0 → mj://0.0.0.0），回调里对不上号
+  // Decodes images embedded as data URIs. A custom scheme would not work here:
+  // qlitehtml treats what follows as a host name and expands it like a browser
+  // (mj://0 becomes mj://0.0.0.0), so the callback could not match it.
   const QString text = url.toString();
   if (text.startsWith(PngDataUriPrefix())) {
     if (!PngDataUriWithinLimit(text)) {
@@ -712,7 +711,8 @@ QString CopyTextForLink(const QUrl& url,
   return blocks.value(url.path());
 }
 
-// 析构写在 .cpp：成员里只有第三方控件的前向声明，需要完整类型才能生成
+// Defined here because the header only forward-declares the third-party widget,
+// and the destructor needs the complete type.
 MarkdownView::~MarkdownView() {
   if (core_job_) {
     core_job_->Cancel();
@@ -725,14 +725,14 @@ void MarkdownView::initUi() {
   html_ = new QLiteHtmlWidget(this);
   html_->setObjectName(QStringLiteral("markdownHtml"));
   html_->setSearchHighlightColor(SearchHighlightColor(theme_));
-  // 只换族、保留 QLiteHtmlWidget 默认的 16pt 字号：litehtml 拿默认字号的
-  // 点数当像素基准，整份替换成应用字体的 9pt 会把没有显式字号的元素
-  // （表格等）压小一档
+  // Change only the family and keep QLiteHtmlWidget's default 16pt. litehtml
+  // uses that point size as its pixel base, so the application font's 9pt would
+  // shrink every element without its own font size, such as tables.
   QFont document_font = html_->defaultFont();
   document_font.setFamily(font().family());
   html_->setDefaultFont(document_font);
   html_->setResourceHandler([this](const QUrl& url) {
-    // provider 未接住的 token 不当作资源加载失败，避免误报
+    // A token the provider did not handle is not a failed resource.
     if (url.scheme() == QLatin1String("mj")) {
       return QByteArray();
     }
@@ -742,7 +742,7 @@ void MarkdownView::initUi() {
     }
     const MarkdownDiagnostics diagnostics = context_->diagnostics();
     if (diagnostics.trace) {
-      // data URI 的字符串就是整张 PNG，日志里不展开
+      // A data URI is the whole PNG; do not print it to the log.
       const QString label = url.scheme() == QLatin1String("data")
                                 ? QStringLiteral("data URI")
                                 : url.toString();
@@ -752,7 +752,8 @@ void MarkdownView::initUi() {
     }
     return data;
   });
-  // 公式/图表图片直供：只处理本模块注册过的 mj: token，其余走 DataCallback
+  // Serves formula and diagram images: only mj: tokens registered here.
+  // Everything else goes through DataCallback.
   html_->setPixmapCallBack([this](const QUrl& url) {
     if (url.scheme() != QLatin1String("mj")) {
       return QPixmap();
@@ -765,8 +766,9 @@ void MarkdownView::initUi() {
     }
     return it->pixmap;
   });
-  // 缩放快捷键与 Ctrl+C 要做成控件的内置能力：Wheel 发到 viewport、
-  // KeyPress 发到 widget 本身，两处都装（见 eventFilter）
+  // Zoom keys and Ctrl+C are built into the widget. Wheel events go to the
+  // viewport and key presses to the widget, so the filter is on both (see
+  // eventFilter).
   html_->setFocusPolicy(Qt::StrongFocus);
   // Hosts call setFocus() on the view; keys (scrolling, Ctrl+C) must then
   // reach the page, not this wrapper.
@@ -780,8 +782,8 @@ void MarkdownView::initUi() {
 }
 
 void MarkdownView::initSignals() {
-  // copy: 是代码块的"复制"链接（渲染层产出），在这里就地处理、不往宿主抛：
-  // 它不是导航请求，宿主不需要知道
+  // A copy: link is a code block's "Copy" button. It is not navigation, so it
+  // is handled here and the host never sees it.
   connect(html_, &QLiteHtmlWidget::linkClicked, this, [this](const QUrl& url) {
     if (url.scheme() == QLatin1String("copy")) {
       const QString text = CopyTextForLink(url, code_blocks_);
@@ -798,7 +800,8 @@ void MarkdownView::initSignals() {
   connect(html_, &QLiteHtmlWidget::imageContextMenuRequested, this,
           &MarkdownView::imageContextMenuRequested);
 
-  // 滚动联动只报位置，不在这里反查章节：策略归宿主（见 outline()）
+  // Only reports the position; finding the current section is up to the host
+  // (see outline()).
   connect(html_->verticalScrollBar(), &QScrollBar::valueChanged, this,
           &MarkdownView::viewportScrolled);
 
@@ -818,20 +821,21 @@ void MarkdownView::initSignals() {
   connect(watcher_, &QFileSystemWatcher::directoryChanged, settle_timer_,
           [this](const QString&) { settle_timer_->start(); });
 
-  // 缩放合并：只在停手后排最后一档
+  // Merges zoom steps: only the last one is laid out, once zooming stops.
   zoom_timer_ = new QTimer(this);
   zoom_timer_->setSingleShot(true);
   zoom_timer_->setInterval(kZoomApplyDelayMs);
   connect(zoom_timer_, &QTimer::timeout, this, &MarkdownView::ApplyPendingZoom);
 
-  // 不是 singleShot：文件被删后要持续等它回来，见 OnFileChanged
+  // Not singleShot: a deleted file may take a while to return; see
+  // OnFileChanged.
   reload_timer_ = new QTimer(this);
   reload_timer_->setInterval(kReloadIntervalMs);
   connect(reload_timer_, &QTimer::timeout, this, &MarkdownView::OnReloadTick);
 
-  // 缩放的键盘快捷键走 QShortcut（WindowShortcut）：eventFilter 那条路要求
-  // 焦点先在预览上，而查看窗口刚打开时焦点不在（实测 Ctrl+= 不生效），
-  // "窗口激活就能按"才是查看器该有的行为
+  // Zoom keys use QShortcut (WindowShortcut). eventFilter would need the focus
+  // on the preview, which a newly opened window does not have, so Ctrl+= did
+  // nothing. A viewer should react whenever its window is active.
   auto add_zoom_shortcut = [this](const QKeySequence& keys, qreal factor,
                                   bool reset) {
     auto* shortcut = new QShortcut(keys, this);
@@ -855,15 +859,15 @@ bool MarkdownView::eventFilter(QObject* watched, QEvent* event) {
       const int delta = wheel->angleDelta().y();
       if (delta != 0) {
         SetZoom(zoom_ * (delta > 0 ? kZoomStep : 1.0 / kZoomStep));
-        return true;  // 拦下：不拦会同时滚页面
+        return true;  // Otherwise the page would scroll too.
       }
     }
   }
   if (from_html && event->type() == QEvent::KeyPress) {
     auto* key = static_cast<QKeyEvent*>(event);
-    // QAbstractScrollArea 的默认按键处理会把 Copy 吞掉，选中文本复制不了。
-    // 键盘缩放不在这里做——那条路要求焦点先在预览上，走 QShortcut（见
-    // initSignals）
+    // QAbstractScrollArea's default key handling swallows Copy, so selected
+    // text could not be copied. Zoom keys are not handled here because that
+    // would need the focus on the preview; see the QShortcuts in initSignals.
     if (key->matches(QKeySequence::Copy)) {
       const QString selected = html_->selectedText();
       if (!selected.isEmpty()) {
@@ -880,7 +884,8 @@ void MarkdownView::SetZoom(qreal factor) {
   if (qFuzzyCompare(next, zoom_)) {
     return;
   }
-  // 先改对外状态，连续按键不丢档；控件与重排交给定时器合并
+  // Update the visible state first so repeated keys lose no step; the timer
+  // applies it to the widget.
   zoom_ = next;
   emit zoomChanged(zoom_);
   zoom_timer_->start();
@@ -899,7 +904,8 @@ int MarkdownView::ScrollPosition() const {
 }
 
 void MarkdownView::SetScrollPosition(int y) {
-  // 挂起的缩放会重排，滚动值随之漂移；先落地再设
+  // A pending zoom changes the layout and moves the scroll value; apply it
+  // first.
   FlushPendingZoom();
   html_->verticalScrollBar()->setValue(y);
 }
@@ -912,8 +918,9 @@ int MarkdownView::ViewportHeight() const {
   if (html_ == nullptr) {
     return 0;
   }
-  // 滚动条与 DocumentHeight 都是虚拟像素：视口高度要除掉缩放，
-  // 否则阅读进度在非 100% 缩放下分母偏大/偏小。
+  // The scroll bar and DocumentHeight use virtual pixels, so the viewport
+  // height must be divided by the zoom, or reading progress is wrong unless
+  // zoom is 100%.
   const qreal zoom = html_->zoomFactor();
   if (zoom <= 0.0) {
     return 0;
@@ -928,7 +935,8 @@ void MarkdownView::ApplyPendingZoom() {
     return;
   }
   html_->setZoomFactor(zoom_);
-  // 锚点缓存不在这里失效：布局代数变了，下次 AnchorY 查询自然会重填
+  // No need to drop the anchor cache here: the layout generation changed, so
+  // the next AnchorY query refills it.
 }
 
 void MarkdownView::FlushPendingZoom() {
@@ -945,13 +953,6 @@ bool MarkdownView::LoadFile(const QString& path) {
     return false;
   }
 
-  // 换文件才丢缓存：同一文件的重载（watchdog）要留住复用价值；SetContent
-  // 是编辑器路径，每次清会把"改一个字重算全部公式"的代价请回来——那条路由
-  // 宿主自己按需调 ClearRenderCaches()（或
-  // render_context().ClearMemoryCaches()）
-  if (path != current_file_) {
-    context_->ClearMemoryCaches();
-  }
   markdown_ = text;
   current_file_ = path;
   base_dir_ = QFileInfo(path).absolutePath();
@@ -962,14 +963,15 @@ bool MarkdownView::LoadFile(const QString& path) {
 
 void MarkdownView::SetContent(const QString& markdown,
                               const QString& base_dir) {
-  ClearDocument();  // 先清空（它会清 markdown_/base_dir_），再落新内容
+  ClearDocument();  // Also clears markdown_ and base_dir_, so do it first.
   markdown_ = markdown;
   base_dir_ = base_dir;
   ApplyDocument();
 }
 
 void MarkdownView::ShowPlaceholder(const QString& text) {
-  // 只在第一次换成占位页时记滚动位置；后续调用读到的已经是占位页的 0
+  // Store the scroll position only when the first placeholder appears; later
+  // calls would read the placeholder's 0.
   if (!placeholder_visible_) {
     placeholder_scroll_ = html_->verticalScrollBar()->value();
   }
@@ -977,8 +979,10 @@ void MarkdownView::ShowPlaceholder(const QString& text) {
   zoom_timer_->stop();
   html_->setZoomFactorWithoutRender(zoom_);
   html_->setUrl(BaseUrlForDir(base_dir_));
-  // qlitehtml 的 vh 在 padding/height 里会退化成裸数值，这里按视口高度
-  // 算像素。行盒撑满内容区，单行文字自然垂直居中；高度也把主题背景铺满
+  // In qlitehtml, vh in padding and height degrades to a bare number, so
+  // compute pixels from the viewport height. The line box fills the content
+  // area, which centres a single line vertically and lets the theme background
+  // cover the page.
   constexpr int kPagePadding = 24;
   const int viewport_height = html_->viewport()->height();
   const int content_height = qMax(0, viewport_height - 2 * kPagePadding);
@@ -995,11 +999,13 @@ void MarkdownView::ScrollToAnchor(const QString& anchor) {
   if (anchor.isEmpty()) {
     return;
   }
-  // 挂起的缩放不落地，anchorY 会按旧布局算、按旧 maximum 钳位
+  // With a pending zoom, anchorY would use the old layout and be clamped to the
+  // old maximum.
   FlushPendingZoom();
-  // 用户写的锚点是 slug（可能是 CJK），元素的 id 是纯 ASCII 的 h-N——查表
-  // 换过去（表在 ApplyDocument 里建好）。查不到就原样透传：手写的
-  // <a name="x"> 这类锚点还得靠 litehtml 自己找
+  // Users write a slug, which may be CJK, while element ids are plain ASCII
+  // h-N. ApplyDocument builds the table that maps one to the other. An unknown
+  // slug is passed through so litehtml can find hand-written anchors like <a
+  // name="x">.
   html_->scrollToAnchor(heading_ids_.value(anchor, anchor));
 }
 
@@ -1007,12 +1013,14 @@ std::optional<int> MarkdownView::AnchorY(const QString& anchor) const {
   if (heading_ids_.constFind(anchor) == heading_ids_.constEnd()) {
     return std::nullopt;
   }
-  // 用布局代数判新鲜度：纯高度 resize 不重排、代数不变，缓存可以继续用；
-  // 宽度/缩放/换文档引起重排后代数变化，查询时自然重填。不依赖信号时序
+  // The layout generation tells whether the cache is current. A height-only
+  // resize keeps it; width, zoom and document changes raise it and the next
+  // query refills the cache, regardless of signal order.
   const int layout_count = html_->layoutCount();
   if (anchor_y_cache_dirty_ || anchor_y_layout_count_ != layout_count) {
-    // 一次性查完整张大表：宿主按滚动位置反查章节时是每帧遍历，逐次下探
-    // litehtml 会把 O(n) 次 DOM 搜索压在滚动路径上
+    // Fill the whole table at once. Hosts walk all headings per frame to find
+    // the current section, and one litehtml DOM search per heading would make
+    // scrolling slow.
     anchor_y_cache_.clear();
     for (const MarkdownHeading& heading : outline_) {
       const auto id = heading_ids_.constFind(heading.anchor);
@@ -1025,7 +1033,8 @@ std::optional<int> MarkdownView::AnchorY(const QString& anchor) const {
       }
     }
     anchor_y_layout_count_ = layout_count;
-    // 布局尚未发生（全都没查到）时保持 dirty，下一次再试
+    // Nothing found means there is no layout yet: stay dirty and retry next
+    // time.
     anchor_y_cache_dirty_ = !outline_.isEmpty() && anchor_y_cache_.isEmpty();
   }
   const auto cached = anchor_y_cache_.constFind(anchor);
@@ -1044,12 +1053,12 @@ bool MarkdownView::FindText(const QString& text, FindFlags flags, bool* wrapped,
                             bool incremental, int* match_index,
                             int* match_count) {
   if (text.isEmpty()) {
-    return false;  // 空串不是"找全部"，是误用；选区与滚动都别动
+    return false;  // Misuse, not "find all": keep selection and scroll.
   }
-  // 未落地的缩放会在 150ms 后重排，命中位置随之漂移
+  // A pending zoom would change the layout within 150 ms and move the match.
   FlushPendingZoom();
-  // 控件只在"绕回"时写 wrapped，没绕回就原样留着——宿主拿到的会是个没初始化的
-  // 值。这里先清零，把契约补成"每次调用都有效"
+  // The widget sets wrapped only when it wraps, which would leave the host's
+  // value uninitialized otherwise. Clear it first so every call sets it.
   if (wrapped != nullptr) {
     *wrapped = false;
   }
@@ -1157,8 +1166,8 @@ bool MarkdownView::ExportHtml(const QString& html_path, QString* error) const {
     if (url.scheme() == QLatin1String("mj")) {
       const QString token = QString::fromLatin1(url.toEncoded());
       const PinnedImage pinned = document_pixmaps_.value(token);
-      // 新渲图走 worker 编的原始 PNG 直写；跨代缓存命中图无 png，
-      // 退回 QPixmap 重编码（与旧行为一致）
+      // Write the PNG the worker encoded. An image without one is re-encoded
+      // from its pixmap.
       const QByteArray png = !pinned.png_bytes.isEmpty()
                                  ? pinned.png_bytes
                                  : PixmapToPng(pinned.pixmap);
@@ -1280,8 +1289,6 @@ const MarkdownRenderContext& MarkdownView::render_context() const {
   return *context_;
 }
 
-void MarkdownView::ClearRenderCaches() { context_->ClearMemoryCaches(); }
-
 void MarkdownView::SetPersistentRenderCacheEnabled(bool enabled) {
   MarkdownRenderContextOptions options = context_->options();
   if (options.persistent_cache_enabled == enabled) {
@@ -1369,7 +1376,8 @@ void MarkdownView::SetTheme(MarkdownTheme theme) {
   if (theme_ == theme) {
     return;
   }
-  // 宿主按主题提供了完整 CSS 时，环境变量覆盖不参与，不需要 warning
+  // With complete host CSS for the theme, the environment override is not used
+  // and there is nothing to warn about.
   if (theme != MarkdownTheme::Light && !CssOverridePath().isEmpty() &&
       theme_style_sheets_[ThemeIndex(theme)].isEmpty()) {
     WarnThemeCssMismatch();
@@ -1463,18 +1471,6 @@ void MarkdownView::ResetRendererStats() {
   render_history_ = MarkdownRenderHistory();
 }
 
-MarkdownServiceStatus MarkdownView::render_service_status() const {
-  const MdServiceStatus core = CorePipeline().Status();
-  MarkdownServiceStatus status;
-  status.pending_batches = core.active_jobs;
-  status.pending_tasks = core.queued_tasks;
-  // The core exposes lane totals, not per-lane counts; show them on the
-  // highlight row and leave the other rows idle.
-  status.highlight.queued = core.queued_tasks;
-  status.highlight.processing = core.running_tasks;
-  return status;
-}
-
 void MarkdownView::SetDiagnostics(const MarkdownDiagnostics& diagnostics) {
   context_->SetDiagnostics(diagnostics);
 }
@@ -1484,7 +1480,8 @@ MarkdownDiagnostics MarkdownView::diagnostics() const {
 }
 
 void MarkdownView::ReapplyDocument() {
-  // 首次派发尚未提交时也要能换主题/开关：此时 markdown_ 里是待提交内容
+  // Themes and switches must also work before the first commit; markdown_ then
+  // holds the pending content.
   if (!has_document() && !rendering_) {
     return;
   }
@@ -1515,7 +1512,8 @@ void MarkdownView::ApplyDocument(bool preserve_scroll,
   pending_total_ = 0;
   pending_completed_ = 0;
   pending_in_flight_ = 0;
-  // 解析/派发放到事件循环，保证 SetContent 返回时宿主已能接 renderFinished
+  // Parse and dispatch in the event loop, so the host can connect to
+  // renderFinished after SetContent returns.
   QTimer::singleShot(0, this, [this, request_id]() {
     if (request_id != active_request_id_) {
       return;
@@ -1764,8 +1762,8 @@ void MarkdownView::CommitRender(quint64 request_id) {
                        final_html.toUtf8());
   }
 
-  // 先 setUrl 再 setHtml：setHtml 会立刻渲染，顺序反了首帧的相对图片与相对
-  // 链接会按错误的基准解析
+  // setUrl must come before setHtml, which renders at once: in the other order
+  // the first frame resolves relative images and links against the wrong base.
   html_->setUrl(BaseUrlForDir(base_dir_));
   code_blocks_ = std::move(code_blocks);
   heading_ids_ = std::move(heading_ids);
@@ -1862,13 +1860,13 @@ void MarkdownView::CancelPendingRender() {
   pending_total_ = 0;
   pending_completed_ = 0;
   pending_in_flight_ = 0;
-  // 回滚到屏幕上仍显示的已提交代，避免下一次 Reapply/热重载把取消的
-  // 待提交文档又拉回来
+  // Go back to the committed document still on screen, or the next reapply or
+  // live reload would bring back the cancelled one.
   markdown_ = committed_markdown_;
   current_file_ = committed_file_;
   base_dir_ = committed_base_dir_;
   WatchCurrentFile();
-  // 占位页盖住了已提交文档：取消时把屏幕也一起回滚
+  // A placeholder covers the committed document: restore the screen too.
   if (placeholder_visible_) {
     placeholder_visible_ = false;
     zoom_timer_->stop();
@@ -1881,7 +1879,8 @@ void MarkdownView::CancelPendingRender() {
 }
 
 void MarkdownView::ShowMessage(const QString& text) {
-  // 错误页是新的已提交状态：旧文档的 copy/锚点/大纲不能继续指向看不见的页
+  // The error page is a new committed state: the old document's copy links,
+  // anchors and outline must not point to a page that is gone.
   const bool had_outline = !outline_.isEmpty();
   committed_markdown_.clear();
   committed_file_.clear();
@@ -1898,7 +1897,8 @@ void MarkdownView::ShowMessage(const QString& text) {
   document_pixmaps_.clear();
   image_info_.clear();
   InvalidateAnchorYCache();
-  // 错误页同样走 setHtml：先落地挂起缩放，避免先按旧缩放排一次
+  // The error page also goes through setHtml; apply a pending zoom first to
+  // avoid laying it out twice.
   zoom_timer_->stop();
   html_->setZoomFactorWithoutRender(zoom_);
   html_->setHtml(WrapDocument(
@@ -1915,8 +1915,9 @@ void MarkdownView::ClearDocument() {
   markdown_.clear();
   base_dir_.clear();
   current_file_.clear();
-  // 已提交的 code_blocks_/heading_ids_/outline_/pixmap 保持到下一代替换：
-  // 旧 HTML 还在屏幕上，copy:/锚点/图片必须继续可用
+  // Keep the committed code_blocks_, heading_ids_, outline_ and pixmaps until
+  // the next generation replaces them: the old HTML is still on screen and its
+  // copy links, anchors and images must keep working.
   reload_attempts_ = 0;
   if (reload_timer_ != nullptr) {
     reload_timer_->stop();
@@ -1948,8 +1949,8 @@ void MarkdownView::WatchCurrentFile() {
     return;
   }
   if (!watcher_->addPath(current_file_)) {
-    // 监视不上（文件不存在、或系统 inotify/watch 名额满了）就等于没有热重载，
-    // 说一声比静默失效强
+    // Without a watch (the file is missing, or the system's watch limit is
+    // reached) there is no live reload. Say so instead of failing silently.
     emit loadFailed(
         current_file_,
         QStringLiteral("Cannot watch the file; live reload is off"));
@@ -1964,8 +1965,9 @@ void MarkdownView::OnFileChanged() {
     return;
   }
 
-  // 编辑器保存常是"先删后建"或"写临时文件再改名"，watcher 会因此丢掉这个
-  // 文件；文件已经回来就直接挂回去，否则有界轮询等它落盘
+  // Editors often save by deleting and recreating the file, or by renaming a
+  // temporary one, and the watcher then loses it. If the file is back, watch it
+  // again; otherwise poll for a limited time.
   if (!watcher_->files().contains(current_file_)) {
     if (QFile::exists(current_file_)) {
       ReloadReplacedFile();
@@ -1979,8 +1981,9 @@ void MarkdownView::OnFileChanged() {
 }
 
 void MarkdownView::ReloadIfChanged() {
-  // 重载读不到内容时保留原样，免得存盘的一瞬间看到空白页。滚动位置也留着：
-  // 一次保存就把人弹回页首，看长文档时很难受
+  // If the reload cannot read the file, keep the page, so it does not go blank
+  // during a save. Keep the scroll position too: jumping to the top on every
+  // save makes long documents hard to read.
   QString text;
   if (!ReadMarkdownFile(current_file_, &text)) {
     emit loadFailed(

@@ -30,7 +30,6 @@ qmake --version || true
 cmake -S . -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DQLITEMD_QT_MAJOR=5 \
-  -DQLITEMD_BUILD_MD_VIEWER=OFF \
   -DQLITEMD_SVG_BACKEND=qtsvg
 
 cmake --build build --parallel 2
