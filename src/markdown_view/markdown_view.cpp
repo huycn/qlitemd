@@ -9,6 +9,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QColor>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
@@ -130,6 +131,10 @@ struct MdViewPreparedAsset {
 struct MdViewCorePrepared {
   QVector<MdViewPreparedAsset> assets;
   QString body_html;
+  // body_html with unloadable images swapped for alt-text labels; what the
+  // widget shows. Export keeps body_html so remote links survive.
+  QString view_body_html;
+  QVector<QUrl> failed_images;
   int formula_failures = 0;
   int mermaid_failures = 0;
   int formula_disk_hits = 0;
@@ -170,6 +175,7 @@ QString LoadCssResource(const QString& path) {
         "table th, table td { border: 1px solid #d0d7de;"
         " padding: 4px 8px; }\n"
         "img { max-width: 100%; }\n"
+        ".img-missing { border: 1px dashed #888888; padding: 0 4px; }\n"
         ".math-display { display: block; margin: 10px auto; }\n"
         ".mermaid-wrap { text-align: center; margin: 12px 0; }\n"
         "img.mermaid { max-width: 100%; height: auto; }\n");
@@ -454,7 +460,8 @@ void PrepareCoreAssets(const MdHtmlResult& result, MarkdownTheme theme,
                        MarkdownMermaidBackend mermaid_backend,
                        const RenderCacheConfig& formula_config,
                        const RenderCacheConfig& mermaid_config,
-                       const QString& font_key, MdViewCorePrepared* prepared) {
+                       const QString& font_key, const QString& base_dir,
+                       MdViewCorePrepared* prepared) {
   prepared->body_html = QString::fromStdString(result.html);
   for (const MdAsset& asset : result.assets) {
     const QString token =
@@ -522,6 +529,8 @@ void PrepareCoreAssets(const MdHtmlResult& result, MarkdownTheme theme,
         QStringLiteral("qlitemd-asset:") + QString::fromStdString(asset.id),
         token);
   }
+  prepared->view_body_html = ReplaceUnloadableImages(
+      prepared->body_html, base_dir, &prepared->failed_images);
 }
 
 }  // namespace
@@ -533,35 +542,34 @@ QString MakeImageToken(const QString& prefix, const QString& cache_key) {
   return QStringLiteral("mj:") + prefix + QString::fromLatin1(digest);
 }
 
-// 实现见头文件注释（两道闸）。留在自由函数里是为了可测：资源回调是
-// qlitehtml 的私有路径，单测从这层进去就够了
-QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir) {
-  // 公式图是 data URI 内联进来的（formula_renderer 产出），这里解码还原。
-  // 用 data URI 而不是自定义 scheme，是因为后者会被 qlitehtml 当主机名做
-  // 浏览器式扩展（实测 mj://0 → mj://0.0.0.0），回调里对不上号
-  static const QString kPngPrefix = QStringLiteral("data:image/png;base64,");
-  const QString text = url.toString();
-  if (text.startsWith(kPngPrefix)) {
-    // 编码后长度先卡一刀：解码后再量就晚了（内存已经吃进去）
-    constexpr int kMaxDecodedBytes = 16 * 1024 * 1024;
-    const int encoded_len = text.size() - kPngPrefix.size();
-    if (encoded_len > (kMaxDecodedBytes / 3 + 1) * 4) {
-      qWarning() << "markdown: data URI exceeds the 16MB decode limit";
-      return {};
-    }
-    return QByteArray::fromBase64(text.mid(kPngPrefix.size()).toLatin1());
-  }
+namespace {
 
+const QString& PngDataUriPrefix() {
+  static const QString kPrefix = QStringLiteral("data:image/png;base64,");
+  return kPrefix;
+}
+
+// Bounded on the encoded length: measuring after decoding is too late, the
+// memory is already spent.
+bool PngDataUriWithinLimit(const QString& text) {
+  constexpr int kMaxDecodedBytes = 16 * 1024 * 1024;
+  const int encoded_len = text.size() - PngDataUriPrefix().size();
+  return encoded_len <= (kMaxDecodedBytes / 3 + 1) * 4;
+}
+
+// Canonical path of a local file inside base_dir, or empty when the URL is
+// not local, the file is missing, or it lies outside the document folder.
+QString LocalResourcePath(const QUrl& url, const QString& base_dir) {
   if (!url.isLocalFile() || base_dir.isEmpty()) {
-    return {};
+    return QString();
   }
   const QString base = QFileInfo(base_dir).canonicalFilePath();
   if (base.isEmpty()) {
-    return {};
+    return QString();
   }
   const QString path = QFileInfo(url.toLocalFile()).canonicalFilePath();
   if (path.isEmpty()) {
-    return {};
+    return QString();
   }
 #ifdef Q_OS_WIN
   const Qt::CaseSensitivity kCase = Qt::CaseInsensitive;
@@ -572,6 +580,75 @@ QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir) {
       !path.startsWith(base + QLatin1Char('/'), kCase)) {
     qWarning() << "markdown: local resource outside the document dir, rejected:"
                << path;
+    return QString();
+  }
+  return path;
+}
+
+// Mirrors the gates of ReadResourceForUrl, plus a header probe so a file
+// Qt cannot decode counts as broken too.
+bool ImageSourceLoadable(const QUrl& url, const QString& base_dir) {
+  if (url.scheme() == QLatin1String("mj")) {
+    return true;
+  }
+  const QString text = url.toString();
+  if (text.startsWith(PngDataUriPrefix())) {
+    return PngDataUriWithinLimit(text);
+  }
+  const QString path = LocalResourcePath(url, base_dir);
+  return !path.isEmpty() && QImageReader(path).canRead();
+}
+
+QString AttributeValue(const QString& tag, const QString& name) {
+  // The leading whitespace keeps data-src from matching src.
+  const QRegularExpression attribute(
+      QStringLiteral("\\s%1\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))")
+          .arg(name),
+      QRegularExpression::CaseInsensitiveOption);
+  const QRegularExpressionMatch match = attribute.match(tag);
+  if (!match.hasMatch()) {
+    return QString();
+  }
+  for (int group = 1; group <= 3; ++group) {
+    if (match.capturedStart(group) >= 0) {
+      return match.captured(group);
+    }
+  }
+  return QString();
+}
+
+QString BrokenImageLabel(const QString& alt, const QUrl& url) {
+  const QString text = UnescapeHtml(alt).trimmed();
+  if (!text.isEmpty()) {
+    return text;
+  }
+  const QString file_name = url.fileName();
+  if (!file_name.isEmpty() && url.scheme() != QLatin1String("data")) {
+    return file_name;
+  }
+  return QCoreApplication::translate("MarkdownView", "image");
+}
+
+}  // namespace
+
+// 实现见头文件注释（两道闸）。留在自由函数里是为了可测：资源回调是
+// qlitehtml 的私有路径，单测从这层进去就够了
+QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir) {
+  // 公式图是 data URI 内联进来的（formula_renderer 产出），这里解码还原。
+  // 用 data URI 而不是自定义 scheme，是因为后者会被 qlitehtml 当主机名做
+  // 浏览器式扩展（实测 mj://0 → mj://0.0.0.0），回调里对不上号
+  const QString text = url.toString();
+  if (text.startsWith(PngDataUriPrefix())) {
+    if (!PngDataUriWithinLimit(text)) {
+      qWarning() << "markdown: data URI exceeds the 16MB decode limit";
+      return {};
+    }
+    return QByteArray::fromBase64(
+        text.mid(PngDataUriPrefix().size()).toLatin1());
+  }
+
+  const QString path = LocalResourcePath(url, base_dir);
+  if (path.isEmpty()) {
     return {};
   }
   QFile file(path);
@@ -579,6 +656,46 @@ QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir) {
     return {};
   }
   return file.readAll();
+}
+
+QString ReplaceUnloadableImages(const QString& html, const QString& base_dir,
+                                QVector<QUrl>* failed_urls) {
+  // Quoted attribute values may contain '>', so they are skipped whole.
+  static const QRegularExpression kImgTag(
+      QStringLiteral("<img\\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>"),
+      QRegularExpression::CaseInsensitiveOption);
+  QString output;
+  int last = 0;
+  QRegularExpressionMatchIterator matches = kImgTag.globalMatch(html);
+  while (matches.hasNext()) {
+    const QRegularExpressionMatch match = matches.next();
+    const QString tag = match.captured(0);
+    const QString src = AttributeValue(tag, QStringLiteral("src"));
+    if (src.isEmpty()) {
+      continue;
+    }
+    const QUrl url = ResolveImageUrl(src, base_dir);
+    if (ImageSourceLoadable(url, base_dir)) {
+      continue;
+    }
+    if (output.isEmpty()) {
+      output.reserve(html.size());
+    }
+    output += html.mid(last, match.capturedStart() - last);
+    output += QStringLiteral("<span class=\"img-missing\">") +
+              EscapeHtml(BrokenImageLabel(
+                  AttributeValue(tag, QStringLiteral("alt")), url)) +
+              QStringLiteral("</span>");
+    last = match.capturedEnd();
+    if (failed_urls != nullptr) {
+      failed_urls->append(url);
+    }
+  }
+  if (last == 0) {
+    return html;
+  }
+  output += html.mid(last);
+  return output;
 }
 
 MarkdownView::MarkdownView(QWidget* parent)
@@ -1465,6 +1582,7 @@ void MarkdownView::StartRender(quint64 request_id) {
   const MarkdownFormulaBackend formula_backend = formula_backend_;
   const MarkdownMermaidBackend mermaid_backend = mermaid_backend_;
   const std::string markdown = markdown_.toUtf8().toStdString();
+  const QString base_dir = base_dir_;
   std::shared_ptr<MdRenderJob> job = CorePipeline().RenderAsync(
       markdown, options,
       [self, request_id](int completed, int total, int in_flight) {
@@ -1491,12 +1609,13 @@ void MarkdownView::StartRender(quint64 request_id) {
   // The core job owns its own coordinator thread; this thread only waits and
   // rasterizes SVG assets (QImage work is safe off the GUI thread).
   std::thread([self, request_id, job, theme, formula_color, formula_backend,
-               mermaid_backend, formula_config, mermaid_config, font_key]() {
+               mermaid_backend, formula_config, mermaid_config, font_key,
+               base_dir]() {
     auto result = std::make_shared<MdHtmlResult>(job->Wait());
     auto prepared = std::make_shared<MdViewCorePrepared>();
     PrepareCoreAssets(*result, theme, formula_color, formula_backend,
                       mermaid_backend, formula_config, mermaid_config, font_key,
-                      prepared.get());
+                      base_dir, prepared.get());
     if (self.isNull()) {
       return;
     }
@@ -1612,6 +1731,13 @@ void MarkdownView::CommitRender(quint64 request_id) {
 
   const QString final_html =
       WrapDocument(pending_core_prepared_->body_html, CssForTheme(theme_));
+  const QVector<QUrl> failed_images = pending_core_prepared_->failed_images;
+  // Nothing replaced: share the export string instead of a second copy.
+  const QString view_html =
+      failed_images.isEmpty()
+          ? final_html
+          : WrapDocument(pending_core_prepared_->view_body_html,
+                         CssForTheme(theme_));
 
   document_stats_.source_chars = markdown_.size();
   document_stats_.html_chars = final_html.size();
@@ -1651,6 +1777,7 @@ void MarkdownView::CommitRender(quint64 request_id) {
   committed_base_dir_ = base_dir_;
   committed_markdown_ = markdown_;
   committed_html_ = final_html;
+  committed_view_html_ = view_html;
   has_committed_ = !markdown_.isEmpty() || !current_file_.isEmpty();
   placeholder_visible_ = false;
   placeholder_scroll_ = 0;
@@ -1658,7 +1785,7 @@ void MarkdownView::CommitRender(quint64 request_id) {
   html_->setZoomFactorWithoutRender(zoom_);
   QElapsedTimer layout_clock;
   layout_clock.start();
-  html_->setHtml(final_html);
+  html_->setHtml(view_html);
   pending_timings_.layout_ms = layout_clock.elapsed();
   if (pending_scroll_.has_value()) {
     html_->verticalScrollBar()->setValue(*pending_scroll_);
@@ -1703,6 +1830,16 @@ void MarkdownView::CommitRender(quint64 request_id) {
   }
   if (notify_viewport) {
     emit viewportScrolled(scroll);
+    if (guard.isNull()) {
+      return;
+    }
+  }
+  // Replaced images never reach the resource callback, so report them here.
+  for (const QUrl& url : failed_images) {
+    emit resourceLoadFailed(url);
+    if (guard.isNull()) {
+      return;
+    }
   }
 }
 
@@ -1737,7 +1874,7 @@ void MarkdownView::CancelPendingRender() {
     zoom_timer_->stop();
     html_->setZoomFactorWithoutRender(zoom_);
     html_->setUrl(BaseUrlForDir(committed_base_dir_));
-    html_->setHtml(committed_html_);
+    html_->setHtml(committed_view_html_);
     html_->verticalScrollBar()->setValue(placeholder_scroll_);
     placeholder_scroll_ = 0;
   }
@@ -1750,6 +1887,7 @@ void MarkdownView::ShowMessage(const QString& text) {
   committed_file_.clear();
   committed_base_dir_.clear();
   committed_html_.clear();
+  committed_view_html_.clear();
   has_committed_ = false;
   placeholder_visible_ = false;
   placeholder_scroll_ = 0;

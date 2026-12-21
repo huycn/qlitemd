@@ -173,6 +173,10 @@ th { background: #f6f8fa; }
 tbody tr:nth-child(2n) td { background: #f6f8fa; }
 
 img { max-width: 100%; }
+/* An image that cannot load (remote URL, missing or unreadable file) is
+   replaced by its alt text in this label. */
+.img-missing { color: #6e7781; border: 1px dashed #d0d7de;
+  border-radius: 4px; padding: 0 4px; }
 hr { border: 0; border-top: 1px solid #e0e0e0; margin: 16px 0; }
 a { color: #5b21b6; }
 

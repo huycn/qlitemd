@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QPixmap>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -341,6 +342,42 @@ TEST(ExportHtmlTest, WritesOriginalPngBytesAndTagShape) {
       << html.toStdString();
   EXPECT_TRUE(html.contains(QStringLiteral("width=\""))) << html.toStdString();
   EXPECT_TRUE(html.contains(QStringLiteral("height=\""))) << html.toStdString();
+}
+
+// The view shows the alt label and reports the URL; the export keeps the
+// original remote <img> so a browser can still load it.
+TEST(BrokenImageTest, ViewShowsAltLabelExportKeepsRemoteImg) {
+  MarkdownView view;
+  QSignalSpy failed(&view, &MarkdownView::resourceLoadFailed);
+  RenderWaiter wait(&view);
+  view.SetContent(QStringLiteral("# T\n\n"
+                                 "<img width=\"2172\" height=\"724\" "
+                                 "alt=\"banner\" "
+                                 "src=\"https://example.com/a.png\" />\n"),
+                  QString());
+  ASSERT_TRUE(wait.Wait());
+
+  const QString html = HtmlOf(view);
+  EXPECT_TRUE(html.contains(
+      QStringLiteral("<span class=\"img-missing\">banner</span>")))
+      << html.toStdString();
+  EXPECT_FALSE(html.contains(QStringLiteral("<img"))) << html.toStdString();
+  ASSERT_EQ(failed.size(), 1);
+  EXPECT_EQ(failed.at(0).at(0).toUrl(),
+            QUrl(QStringLiteral("https://example.com/a.png")));
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString html_path = dir.filePath(QStringLiteral("out.html"));
+  ASSERT_TRUE(view.ExportHtml(html_path));
+  QFile html_file(html_path);
+  ASSERT_TRUE(html_file.open(QIODevice::ReadOnly));
+  const QString exported = QString::fromUtf8(html_file.readAll());
+  EXPECT_TRUE(
+      exported.contains(QStringLiteral("src=\"https://example.com/a.png\"")))
+      << exported.toStdString();
+  EXPECT_FALSE(exported.contains(QStringLiteral("img-missing\">")))
+      << exported.toStdString();
 }
 
 }  // namespace

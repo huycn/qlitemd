@@ -66,6 +66,12 @@ Release for details.
 
 ### Fixed
 
+- An image that cannot be shown (a remote `http(s)` URL, which the viewer
+  never fetches, or a local file that is missing, unreadable or outside the
+  document folder) now shows as a small label with its alt text, or its
+  file name. Before, it kept the size its `width`/`height` declared and
+  left a blank area, a whole screen for a large README banner. HTML export
+  still writes the original `<img>`.
 - Live reload on Windows: `MarkdownView` also watches the file's folder.
   Qt's Windows watcher reports a file only when its modification time
   changed, and NTFS can publish that time only after the change notification

@@ -39,6 +39,15 @@ QString CopyTextForLink(const QUrl& url, const QHash<QString, QString>& blocks);
 //    按解析后的位置算；base 为空时本地文件一律拒绝
 QByteArray ReadResourceForUrl(const QUrl& url, const QString& base_dir);
 
+// Swaps every <img> that ReadResourceForUrl would refuse (remote URLs, local
+// files outside base_dir, missing or undecodable files) for an inline
+// <span class="img-missing"> holding its alt text, or its file name when the
+// alt is empty. Without this a failed image still takes the size its
+// width/height attributes declare and shows nothing. Replaced URLs are
+// appended to failed_urls when it is not null.
+QString ReplaceUnloadableImages(const QString& html, const QString& base_dir,
+                                QVector<QUrl>* failed_urls);
+
 // 由渲染器缓存 key 生成稳定的图片 token（mj:f/<sha256> / mj:m/<sha256>）。
 // 抽成自由函数是为了可测：token 形态与 qlitehtml 解析出的 QUrl 必须对得上
 QString MakeImageToken(const QString& prefix, const QString& cache_key);
@@ -335,7 +344,10 @@ class MarkdownView : public QWidget {
   // 资源回调按最后已提交文档的目录校验；派发期间不能提前换掉
   QString committed_base_dir_;
   QString committed_markdown_;
+  // Export source; keeps every <img> as written.
   QString committed_html_;
+  // What the widget shows: committed_html_ after ReplaceUnloadableImages.
+  QString committed_view_html_;
   bool has_committed_ = false;
   // 占位页只是屏幕上的临时内容；取消派发时用它回滚到已提交页
   bool placeholder_visible_ = false;
