@@ -1195,7 +1195,7 @@ std::string MdMermaidRenderKey(std::string_view code, MdTheme theme,
   if (MdMermaidNativeAvailable()) {
     // Keep in sync with the merman VERSION.md; this busts persistent caches
     // when the native backend output changes.
-    compiled = "merman-0.9.2";
+    compiled = "merman-0.13.1";
   }
   if (MdMermaidQuickJsAvailable()) {
     compiled += compiled.empty() ? "" : "+";

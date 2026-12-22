@@ -2,11 +2,11 @@
 
 | Date | resvg | Rust | File | SHA256 | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 2026-10-22 | 0.48.1 | 1.99.1 (stable-msvc) | bin/win-x64/resvg.dll | 08741e9bb21e66380b5678eace2e6d1cf65193cf98ef98eefe26758eaf5ff034 | VS2019 x64 toolchain, release profile, default features |
-| 2026-10-22 | 0.48.1 | 1.99.1 (stable-msvc) | bin/win-x86/resvg.dll | 8ccb13e5184f5a783aac9933e4788aa1c213b18bccfe4228c49b68a27d5ea345 | VS2019 x86 toolchain with `--target i686-pc-windows-msvc`, release profile, default features |
-| 2026-10-22 | 0.48.1 | 1.99.1 (stable-msvc) | bin/win-x64/resvg.dll.lib | ed369e4e0567962a93652a0f2b608dc0bb17c09f2c71bb48055e0b36d56b58f7 | x64 import library |
-| 2026-10-22 | 0.48.1 | 1.99.1 (stable-msvc) | bin/win-x86/resvg.dll.lib | f6a7c8fd6006e8686babd26e62deb414e0cd4060b39225f375e283ca7bcc1025 | x86 import library |
-| 2026-10-23 | 0.48.1 | 1.99.1 | bin/linux-x64/resvg.so | 7a5c832e1efda0ec42e681f4b9142142d3c0d9a19f80941cce7a2d9389c7cdc4 | WSL x86_64-unknown-linux-gnu, `cargo build --release -p resvg-capi`, libresvg.so renamed to resvg.so |
+| 2026-12-21 | 0.51.0 | 1.100.0 | bin/win-x64/resvg.dll | 0d65fcf678923f286d682558533483ac7082c0b9122e5481b5e8a621234816b7 | VS2022 (MSVC 14.44), release profile, default features |
+| 2026-12-21 | 0.51.0 | 1.100.0 | bin/win-x86/resvg.dll | 920a6c61481abf400f1a85690dfa056bf109d377d6f59aa7fa35b0b4b454a60b | VS2022 (MSVC 14.44), release profile, default features |
+| 2026-12-21 | 0.51.0 | 1.100.0 | bin/win-x64/resvg.dll.lib | 7fda740b05cf4f7c19ea139809a34d6ca9303cdfad78eb1b72c77bc820ce13e0 | x64 import library |
+| 2026-12-21 | 0.51.0 | 1.100.0 | bin/win-x86/resvg.dll.lib | 2facd30848c1f8e4f925b29ad356d595ef2bf6de1bc06d70ad7e5a559bc75b80 | x86 import library |
+| 2026-12-21 | 0.51.0 | 1.100.0 | bin/linux-x64/libresvg.so | aa629bf81eaea224fdb114444f3a446bfc981ad822e5989e1e95bfa1ddaa68d8 | Ubuntu 20.04 container (glibc 2.31), `strip --strip-unneeded` |
 
 To build or upgrade, see `docs/guide/building-resvg.md`.
 

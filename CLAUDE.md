@@ -185,12 +185,13 @@ Project conventions:
 - Do not silently modify `3rdparty/`. Record changes in `3rdparty/patches/`, and
   update `NOTICE` and the README's third-party table on upgrades.
 - An upgrade of RaTeX or merman must also update the version strings in
-  `src/markdown_view/render_keys.cpp`, or old cached images are reused.
+  `src/markdown_view/render_keys.cpp`, `src/mdhtml/md_formula.cpp` and
+  `src/mdhtml/md_mermaid.cpp`, or old cached images are reused.
 - The five JS payloads in `resources/` are byte-stable (`-text` in
   `.gitattributes`): no line-ending conversion, no hand edits. Highlighting
   always uses QuickJS, so every build contains it. `highlight.min.js` is bundled
   with esbuild from the entry that `scripts/gen_highlight_entry.mjs` generates
-  (version and command are in the entry's header). It carries all 193 languages
+  (version and command are in the entry's header). It carries all 194 languages
   and registers them on demand; rerun both steps after changing the class map or
   upgrading highlight.js.
 - `3rdparty/patches/**` always uses LF.

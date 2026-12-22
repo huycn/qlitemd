@@ -3,14 +3,14 @@
 // highlight.js bundle entry. Every language module is imported, but
 // registration is lazy: a language is registered (and its grammar compiled)
 // the first time a fence asks for it. That keeps the payload at roughly 1 MB
-// while making all 193 languages available.
+// while making all 194 languages available.
 //
 // Rendering pipeline: qjsc compiles this bundle to bytecode at build time
 // (src/mdhtml/CMakeLists.txt and src/markdown_view/CMakeLists.txt); QuickJS
 // evaluates it per worker and calls __highlight(code, language).
 //
 // To regenerate (pin the versions):
-//   npm install highlight.js@11.12.0 esbuild@0.28.2
+//   npm install highlight.js@11.13.0 esbuild@0.28.2
 //   node scripts/gen_highlight_entry.mjs node_modules/highlight.js
 //   node_modules/.bin/esbuild resources/highlight_entry.js \
 //     --bundle --format=iife --minify \
@@ -146,6 +146,7 @@ import lang_node_repl from 'highlight.js/lib/languages/node-repl';
 import lang_nsis from 'highlight.js/lib/languages/nsis';
 import lang_objectivec from 'highlight.js/lib/languages/objectivec';
 import lang_ocaml from 'highlight.js/lib/languages/ocaml';
+import lang_odin from 'highlight.js/lib/languages/odin';
 import lang_openscad from 'highlight.js/lib/languages/openscad';
 import lang_oxygene from 'highlight.js/lib/languages/oxygene';
 import lang_parser3 from 'highlight.js/lib/languages/parser3';
@@ -341,6 +342,7 @@ const DEFS = {
   'nsis': lang_nsis,
   'objectivec': lang_objectivec,
   'ocaml': lang_ocaml,
+  'odin': lang_odin,
   'openscad': lang_openscad,
   'oxygene': lang_oxygene,
   'parser3': lang_parser3,
@@ -532,6 +534,7 @@ const ALIAS = {
   "objc": 'objectivec',
   "objective-c": 'objectivec',
   "objective-c++": 'objectivec',
+  "odinlang": 'odin',
   "osascript": 'applescript',
   "p21": 'step21',
   "pas": 'delphi',
@@ -559,6 +562,7 @@ const ALIAS = {
   "qt": 'qml',
   "rb": 'ruby',
   "re": 'reasonml',
+  "rocq": 'coq',
   "rs": 'rust',
   "rss": 'xml',
   "sass": 'scss',

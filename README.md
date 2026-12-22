@@ -60,7 +60,7 @@ qtmdview --screenshot out.png a.md
 - **GFM Markdown**: tables, task lists, strikethrough, autolinks, footnotes
   and callouts through md4c. MPE callouts are the default; GitHub admonitions
   are a View menu switch.
-- **Syntax highlighting**: highlight.js in QuickJS with all 193 upstream
+- **Syntax highlighting**: highlight.js in QuickJS with all 194 upstream
   languages, registered on first use.
 - **Formulas**: inline `$...$` and display `$$...$$` as SVG. RaTeX renders
   them natively; a formula it rejects is retried with MathJax in QuickJS.
@@ -181,16 +181,16 @@ maintainers and contributors.
 | [litehtml](https://github.com/litehtml/litehtml) | 0.10 (snapshot) | HTML/CSS layout | BSD-3-Clause |
 | [qlitehtml](https://github.com/qtproject/qlitehtml) | 1.0 (snapshot) | Qt widget bridge | BSD-3-Clause |
 | [md4c](https://github.com/mity/md4c) | 0.6.0 (+ `[~]`/`[-]` task patch) | Markdown parser | MIT |
-| [quickjs-ng](https://github.com/quickjs-ng/quickjs) | 0.17.0 | JavaScript runtime (MathJax and mermaid.js fallback) | MIT |
-| [RaTeX](https://github.com/erweixin/RaTeX) | 0.1.15 | Native TeX to SVG | MIT |
+| [quickjs-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | JavaScript runtime (MathJax and mermaid.js fallback) | MIT |
+| [RaTeX](https://github.com/erweixin/RaTeX) | 0.1.16 | Native TeX to SVG | MIT |
 | [gumbo-parser](https://github.com/google/gumbo-parser) | bundled with litehtml | HTML5 parser | Apache-2.0 |
-| [highlight.js](https://highlightjs.org/) | 11.12.0 | Syntax highlighting (193 languages, lazy) | BSD-3-Clause |
-| [MathJax](https://www.mathjax.org/) | 3.2.1 (mathjax-full) | TeX to SVG | Apache-2.0 |
-| [merman](https://github.com/Latias94/merman) | 0.9.2 | Native Mermaid rendering | MIT OR Apache-2.0 |
-| [resvg](https://github.com/linebender/resvg) | 0.48.1 | SVG rasterization | Apache-2.0 OR MIT |
+| [highlight.js](https://highlightjs.org/) | 11.13.0 | Syntax highlighting (194 languages, lazy) | BSD-3-Clause |
+| [MathJax](https://www.mathjax.org/) | 3.2.2 (mathjax-full) | TeX to SVG | Apache-2.0 |
+| [merman](https://github.com/Latias94/merman) | 0.13.1 | Native Mermaid rendering | MIT OR Apache-2.0 |
+| [resvg](https://github.com/linebender/resvg) | 0.51.0 | SVG rasterization | Apache-2.0 OR MIT |
 | [Mermaid](https://mermaid.js.org/) | 11.16.0 | Diagram fallback (QuickJS) | MIT |
 | [mermaidx](https://github.com/MohammadRaziei/mermaidx) | 0.9.5 | Payload extraction / DOM shim | MIT |
-| [GoogleTest](https://github.com/google/googletest) | 1.17.0 | Tests | BSD-3-Clause |
+| [GoogleTest](https://github.com/google/googletest) | 1.18.0 | Tests | BSD-3-Clause |
 | [Qt](https://www.qt.io/) | 5.12+ / 6.x | Application framework (external) | LGPLv3 / GPLv3 / commercial |
 
 Versions are the snapshots vendored in this repository; upstream projects may

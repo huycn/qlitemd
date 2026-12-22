@@ -1,6 +1,6 @@
 --- a/crates/ratex-ffi/Cargo.toml
 +++ b/crates/ratex-ffi/Cargo.toml
-@@ -16,6 +16,8 @@
+@@ -21,6 +21,8 @@ ratex-types  = { workspace = true }
  ratex-parser = { workspace = true }
  ratex-layout = { workspace = true }
  serde_json = { workspace = true }
@@ -11,7 +11,7 @@
  jni = { version = "0.21", default-features = false }
 --- a/crates/ratex-ffi/src/lib.rs
 +++ b/crates/ratex-ffi/src/lib.rs
-@@ -171,6 +171,13 @@
+@@ -180,6 +180,13 @@ pub struct RatexOptions {
      /// Explicit LaTeX color commands like `\color{...}` / `\textcolor{...}{...}`
      /// still override this per subtree.
      pub color: *const RatexColor,
@@ -24,8 +24,8 @@
 +    pub stroke_width: f64,
  }
  
- /// Result returned by [`ratex_parse_and_layout`].
-@@ -276,7 +283,7 @@
+ /// Host-measured metrics for one Unicode scalar, in em at the base font size.
+@@ -379,7 +386,7 @@ pub unsafe extern "C" fn ratex_free_display_list(ptr: *mut c_char) {
          unsafe { drop(CString::from_raw(ptr)) };
      }
  }
@@ -34,7 +34,7 @@
  /// Return the last error message set by any layout function on this thread.
  ///
  /// # Returns
-@@ -296,6 +303,118 @@
+@@ -399,6 +406,118 @@ pub extern "C" fn ratex_get_last_error() -> *const c_char {
      })
  }
  

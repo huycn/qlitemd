@@ -15,8 +15,8 @@ outside qlitemd's support; please report them upstream
    environment. A plain Git Bash finds Git's own GNU link.exe instead and fails
    with `extra operand`.
 2. **Rust**: install rustup (https://rustup.rs) with
-   `stable-x86_64-pc-windows-msvc` as the default toolchain. resvg 0.48.1 needs
-   **Rust >= 1.85**.
+   `stable-x86_64-pc-windows-msvc` as the default toolchain. The current
+   binaries were built with Rust 1.100.0.
 3. **x86 target**, for a 32-bit DLL:
 
    ```bat
@@ -28,7 +28,7 @@ outside qlitemd's support; please report them upstream
 
    ```toml
    [toolchain]
-   channel = "1.85.0"
+   channel = "1.100.0"
    ```
 
    qlitemd does not depend on this file; it only keeps builds on the
@@ -37,7 +37,8 @@ outside qlitemd's support; please report them upstream
 ## 2. Build
 
 The official release archive (`resvg-<version>.tar.xz`) already contains
-`vendor/` and `.cargo/config`, so it **builds offline** without fetching crates.
+`vendor/` and `.cargo/config`, so it **builds offline** without fetching crates. A checkout of
+the release tag works too; build it with `--locked`.
 
 x64 (qlitemd's main configuration):
 

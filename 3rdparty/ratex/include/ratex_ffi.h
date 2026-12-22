@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-// C ABI of RaTeX. Upstream 0.1.15 only offers display list JSON; SVG export
+// C ABI of RaTeX. Upstream (0.1.16) only offers display list JSON; SVG export
 // comes from a local patch (see patches/ratex/0001-add-svg-ffi.patch). The
 // structs must match the Rust side field by field. Add new fields at the end
 // only; struct_size tells which ones the caller knows.

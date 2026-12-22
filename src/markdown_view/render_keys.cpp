@@ -37,14 +37,14 @@ QString MermaidBackendToken(MarkdownMermaidBackend backend) {
 // so an engine upgrade invalidates the cached PNGs.
 QString FormulaNativeVersion() {
 #if defined(QLITEMD_MDHTML_FORMULA_RATEX)
-  return QStringLiteral("ratex-0.1.15");
+  return QStringLiteral("ratex-0.1.16");
 #else
   return QStringLiteral("no-ratex");
 #endif
 }
 
 #if defined(QLITEMD_MDHTML_MERMAID_MERMAN)
-QString MermanVersion() { return QStringLiteral("merman-0.9.2"); }
+QString MermanVersion() { return QStringLiteral("merman-0.13.1"); }
 #endif
 
 // Family plus key metrics at 16px: a font update or a different fallback

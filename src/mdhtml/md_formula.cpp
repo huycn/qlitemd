@@ -426,7 +426,7 @@ std::string MdFormulaRenderKey(std::string_view tex, bool display,
   if (MdFormulaNativeAvailable()) {
     // Keep in sync with the RaTeX VERSION.md; this busts persistent caches
     // when the native output changes.
-    compiled = "ratex-0.1.15";
+    compiled = "ratex-0.1.16";
   }
   if (MdFormulaQuickJsAvailable()) {
     compiled += compiled.empty() ? "" : "+";

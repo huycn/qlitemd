@@ -10,7 +10,7 @@ namespace {
 // host thread stack is hard.
 constexpr std::size_t kJsMaxStackSize = 16U << 20;
 
-int JsInterruptHandler(JSRuntime*, void* opaque) {
+int JsInterruptHandler(JSContext*, void* opaque) {
   const auto* flag = static_cast<const std::atomic<bool>*>(opaque);
   return (flag != nullptr && flag->load(std::memory_order_relaxed)) ? 1 : 0;
 }

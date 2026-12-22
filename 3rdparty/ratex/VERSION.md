@@ -2,14 +2,13 @@
 
 | Date | RaTeX | Rust | Target | File | SHA256 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-10-23 | 0.1.15 | 1.90.0 | x86_64-pc-windows-msvc | bin/win-x64/ratex_ffi.dll | ae8315ac1aa91c03fc2e1e90817f2271db204d2898a0d468cfb4babbe9f19caa |
-| 2026-10-23 | 0.1.15 | 1.90.0 | x86_64-pc-windows-msvc | bin/win-x64/ratex_ffi.dll.lib | 13e507c1a03798efabdcc24ed3096ba94fa56245c58d7030bafa387408c08a47 |
-| 2026-10-23 | 0.1.15 | 1.90.0 | i686-pc-windows-msvc | bin/win-x86/ratex_ffi.dll | 0a297a47af78004a88b22307594b932d53038b7c7570dab6459e8ae613d10311 |
-| 2026-10-23 | 0.1.15 | 1.90.0 | i686-pc-windows-msvc | bin/win-x86/ratex_ffi.dll.lib | 45ab2c91fe36bef1ecd77d03cc26b2b6b6d07e690d4c1c0237657de294af8ddb |
-| 2026-10-23 | 0.1.15 | 1.99.1 | x86_64-unknown-linux-gnu | bin/linux-x64/ratex_ffi.so | 57fa23f45b0d072442acb8dfa93ef67112cf0479e6f936b6d6522fced02dd25e |
+| 2026-12-21 | 0.1.16 | 1.100.0 | x86_64-pc-windows-msvc | bin/win-x64/ratex_ffi.dll | 54d518195f42a63dfc79ee417342009fe91c7690b408613db3d2334e3b2ddc5a |
+| 2026-12-21 | 0.1.16 | 1.100.0 | x86_64-pc-windows-msvc | bin/win-x64/ratex_ffi.dll.lib | ab9b6f3df062d94c3662f026795bbdfd8edd09802da987baeb8027b79c20355f |
+| 2026-12-21 | 0.1.16 | 1.100.0 | i686-pc-windows-msvc | bin/win-x86/ratex_ffi.dll | 868d9b0c5a2c317734b06a49b01cedbeb920262b15730ba761dd8c1bb6633fb3 |
+| 2026-12-21 | 0.1.16 | 1.100.0 | i686-pc-windows-msvc | bin/win-x86/ratex_ffi.dll.lib | 07d2c5546c4090872a97215216c97e84619f5b1fd66c76998edca345e5176ce9 |
+| 2026-12-21 | 0.1.16 | 1.100.0 | x86_64-unknown-linux-gnu | bin/linux-x64/libratex_ffi.so | ffd7606906a34943743d5a5a22716689affd9bc70187c34aad137ce726dc438e |
 
-- Source: https://github.com/erweixin/RaTeX v0.1.15 (built from the local copy
-  `D:\software\aa-sources\RaTeX-0.1.15`), MIT
+- Source: https://github.com/erweixin/RaTeX v0.1.16, MIT
 - **Local patch**: `patches/ratex/0001-add-svg-ffi.patch` adds
   `ratex_render_svg` and the `font_size`, `padding` and `stroke_width` options
 - Build commands, each in its vcvars environment:
@@ -19,8 +18,8 @@ cargo build --release --target x86_64-pc-windows-msvc -p ratex-ffi
 cargo build --release --target i686-pc-windows-msvc -p ratex-ffi
 ```
 
-Linux x64 (in WSL; the output `libratex_ffi.so` is stored as
-`bin/linux-x64/ratex_ffi.so`):
+Linux x64 (in an Ubuntu 20.04 container, then
+`strip --strip-unneeded`; stored as `bin/linux-x64/libratex_ffi.so`):
 
 ```bash
 cargo build --release -p ratex-ffi

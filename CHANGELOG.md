@@ -37,6 +37,12 @@ Release for details.
 
 ### Changed
 
+- Updated bundled libraries: quickjs-ng 0.18.0, highlight.js 11.13.0 (adds
+  Odin, 194 languages), MathJax 3.2.2; GoogleTest 1.18.0 for the tests.
+- Updated native backends: merman 0.13.1, RaTeX 0.1.16, resvg 0.51.0. In
+  Mermaid diagrams, bold and italic Markdown labels are drawn as such, class
+  inheritance arrows are hollow, and mindmaps spread to both sides instead of
+  downwards.
 - Release binaries (installer, PDB archive, core SDK) are built with
   Qt 6.8.3 x64 instead of Qt 5.15.2; the installer requires Windows 10 or
   later. Qt 5.12-5.15 remains a supported build configuration.

@@ -2,18 +2,18 @@
 
 | Date | merman | Rust | Target | File | SHA256 | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-10-22 | 0.9.2 | 1.95.0 (stable-msvc) | x86_64-pc-windows-msvc | bin/win-x64/merman_ffi.dll | 5cec12a118e1c1056ab068c1d7ee653c7e02bb8d57c7e9ed0edacc560b2d76e6 | VS2019 x64, release profile |
-| 2026-10-22 | 0.9.2 | 1.95.0 (stable-msvc) | i686-pc-windows-msvc | bin/win-x86/merman_ffi.dll | 18e3a69e7d9e7a6ed0bf7f7cebfcba0f62f694bc93920bd05bbbe7579371ef7a | VS2019 x86, release profile |
-| 2026-10-23 | 0.9.2 | 1.95.0 | x86_64-unknown-linux-gnu | bin/linux-x64/merman_ffi.so | d021927bf1f3cacfc4b53e8a8acd269b3a394fa60e8aefce45e16f8defec81e7 | WSL x64; libmerman_ffi.so renamed to merman_ffi.so |
+| 2026-12-21 | 0.13.1 | 1.100.0 | x86_64-pc-windows-msvc | bin/win-x64/merman_ffi.dll | 70f5dd4f36d16ff4a42934bbe97b39039cae2efeae0674e3e7d0453e65bbb4f9 | VS2022 (MSVC 14.44), `native-distribution` profile |
+| 2026-12-21 | 0.13.1 | 1.100.0 | i686-pc-windows-msvc | bin/win-x86/merman_ffi.dll | f1df778cf0789a97c1df36bd3704133d0ce3fd3ec0e4fcbf52a1b19c065db3ba | VS2022 (MSVC 14.44), `native-distribution` profile |
+| 2026-12-21 | 0.13.1 | 1.100.0 | x86_64-unknown-linux-gnu | bin/linux-x64/libmerman_ffi.so | 8f32fb2beaf360663eb1ca0f63862bc2896d48a2e188a8826537a46c43123628 | `native-distribution` profile, Ubuntu 20.04 container (glibc 2.31), `strip --strip-unneeded` |
 
 Build command for x64. For x86 use `--target i686-pc-windows-msvc` in a
 `vcvars32.bat` environment:
 
 ```bash
-cargo build -p merman-ffi --release --locked \
+cargo build -p merman-ffi --profile native-distribution --locked \
   --target x86_64-pc-windows-msvc \
   --no-default-features \
-  --features svg,diagram-flowchart,diagram-sequence,diagram-class,\
+  --features svg,parity-svg,layout-dagre,diagram-flowchart,diagram-sequence,diagram-class,\
 diagram-state,diagram-er,diagram-gantt,diagram-pie,diagram-journey,\
 diagram-git-graph,diagram-mindmap,diagram-timeline,\
 diagram-quadrant-chart,diagram-requirement

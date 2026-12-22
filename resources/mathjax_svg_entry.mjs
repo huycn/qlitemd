@@ -6,17 +6,17 @@
 // src/mdhtml/CMakeLists.txt), so node is not needed normally. Rerun this only
 // to upgrade MathJax; node package versions are pinned below:
 //
-//   npm install mathjax-full@3.2.1 esbuild@0.28.2
+//   npm install mathjax-full@3.2.2 esbuild@0.28.2
 //   <NPM_DIR>/node_modules/.bin/esbuild resources/mathjax_svg_entry.mjs \
 //     --bundle --minify --format=iife \
 //     --alias:mathjax-full=<NPM_DIR>/node_modules/mathjax-full \
 //     --define:process.env.NODE_ENV='"production"' \
-//     --define:PACKAGE_VERSION='"3.2.1"' --outfile=mathjax-svg.min.js
+//     --define:PACKAGE_VERSION='"3.2.2"' --outfile=mathjax-svg.min.js
 //
 // Both --define options are required: mathjax-full's version check uses
 // eval("require") to read package.json, and QuickJS has no require.
 //
-// Compare the md5 after a rebuild: bfdd6f73560f2e17c09b250cb84aa24c (1618089
+// Compare the md5 after a rebuild: 9a676c5d67ddf8818b9d9e8999c12e7d (1618069
 // bytes, confirmed to match).
 //
 // About the entry itself:
